@@ -9,7 +9,15 @@ import {
 } from 'lucide-react';
 import { getLeadsPaginadosFromSupabase, getNichosECidadesUnicosFromSupabase, updateLeadInSupabase } from '@/lib/supabase-service';
 import { enviarMensagemEvolutionAPI } from '@/lib/evolution-service';
-import { gerarMensagemPadrao, gerarMensagemDiagnostico } from '@/lib/mensagem-template';
+import {
+  gerarMensagemPadrao,
+  gerarMensagemDiagnostico,
+  gerarMensagemPropostaValor,
+  gerarMensagemPorEtapa,
+  obterUltimaEtapaPlaybook,
+  ETAPAS_PLAYBOOK,
+  EtapaPlaybookId
+} from '@/lib/mensagem-template';
 import { getLocalLeads, saveLocalLead } from '@/lib/storage';
 import { Lead, StatusFunil } from '@/lib/types';
 import { ScoreBadge } from '@/components/ScoreBadge';
@@ -18,7 +26,7 @@ import { AddInboundLeadModal } from '@/components/AddInboundLeadModal';
 
 type SortField = 'nome' | 'nicho' | 'posicao_maps' | 'gmb_nota' | 'gmb_avaliacoes' | 'score_pontos' | 'status_funil';
 type SortOrder = 'asc' | 'desc';
-type TabEstagio = 'todos' | 'Novo' | 'Aguardando Diagnóstico' | 'Contatado' | 'Diagnóstico Enviado' | 'Aceitou Diagnóstico' | 'Em Negociação / Cliente';
+type TabEstagio = 'todos' | 'Novo' | 'Aguardando Diagnóstico' | 'Contatado' | 'Diagnóstico Enviado' | 'Aceitou Diagnóstico' | 'Em Negociação' | 'Cliente';
 
 
 export default function ExplorarLeadsPage() {
@@ -80,7 +88,8 @@ export default function ExplorarLeadsPage() {
     else if (tabEstagio === 'Contatado') statusParam = 'Contatado';
     else if (tabEstagio === 'Diagnóstico Enviado') statusParam = 'Diagnóstico Enviado';
     else if (tabEstagio === 'Aceitou Diagnóstico') statusParam = 'Aceitou Diagnóstico';
-    else if (tabEstagio === 'Em Negociação / Cliente') statusParam = 'Em Negociação';
+    else if (tabEstagio === 'Em Negociação') statusParam = 'Em Negociação';
+    else if (tabEstagio === 'Cliente') statusParam = 'Cliente';
 
     const result = await getLeadsPaginadosFromSupabase({
       page,
@@ -157,7 +166,7 @@ export default function ExplorarLeadsPage() {
     }
   };
 
-  // Disparo Rápido de Diagnóstico Direto da Lista
+  // Disparo Rápido de Diagnóstico + Proposta R$697 Direto da Lista
   const handleEnviarDiagnosticoDireto = async (lead: Lead) => {
     if (!lead.telefone) {
       setActionFeedback({ leadId: lead.id, success: false, msg: 'Sem telefone cadastrado' });
@@ -169,28 +178,36 @@ export default function ExplorarLeadsPage() {
 
     const slugValido = lead.slug && lead.slug !== 'null' ? lead.slug : lead.id;
     const diagnosticoUrl = `${BASE_APP_URL}/diagnostico/${slugValido}`;
-    const msg = gerarMensagemDiagnostico(lead, diagnosticoUrl);
+    const msgLink = gerarMensagemDiagnostico(lead, diagnosticoUrl);
+    const msgProposta = gerarMensagemPropostaValor();
 
-    const res = await enviarMensagemEvolutionAPI(lead.telefone, msg);
-    setSendingLeadId(null);
+    const res1 = await enviarMensagemEvolutionAPI(lead.telefone, msgLink);
 
-    if (res.success) {
-      setActionFeedback({ leadId: lead.id, success: true, msg: 'Diagnóstico Enviado!' });
+    if (res1.success) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const res2 = await enviarMensagemEvolutionAPI(lead.telefone, msgProposta);
+      setSendingLeadId(null);
+
+      setActionFeedback({
+        leadId: lead.id,
+        success: true,
+        msg: res2.success ? 'Link + Valor R$697 Enviados!' : 'Link Enviado!'
+      });
       
       const agora = new Date();
       const dataFormatada = agora.toLocaleDateString('pt-BR');
       const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      const registroAutomatico = `[${dataFormatada} às ${horaFormatada}] Link do Diagnóstico enviado diretamente da Lista\n(${diagnosticoUrl})`;
+      const registroAutomatico = res2.success
+        ? `[${dataFormatada} às ${horaFormatada}] [ETAPA: Proposta R$697 Enviada] Proposta R$697 enviada da Lista\n[${dataFormatada} às ${horaFormatada}] [ETAPA: Diagnóstico Enviado] Link do Diagnóstico enviado da Lista (${diagnosticoUrl})`
+        : `[${dataFormatada} às ${horaFormatada}] [ETAPA: Diagnóstico Enviado] Link do Diagnóstico enviado diretamente da Lista\n(${diagnosticoUrl})`;
       const novoHistorico = lead.notas ? `${registroAutomatico}\n${lead.notas}` : registroAutomatico;
 
-      // Enviar o link não é o prospect aceitar nada — isso é ação sua. O
-      // aceite só existe quando ele pede o diagnóstico avançado na página.
       const updates = {
         notas: novoHistorico,
-        status_funil: 'Diagnóstico Enviado' as StatusFunil
+        status_funil: 'Diagnóstico Enviado' as StatusFunil,
+        data_contato: agora.toISOString()
       };
 
-      // Mesmo caso: o diagnóstico já foi para o lead.
       const salvo = await updateLeadInSupabase(lead.id, updates);
 
       if (!salvo) {
@@ -203,6 +220,55 @@ export default function ExplorarLeadsPage() {
       }
 
       setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, ...updates } : l));
+    } else {
+      setSendingLeadId(null);
+      setActionFeedback({ leadId: lead.id, success: false, msg: res1.error || 'Erro no envio' });
+    }
+  };
+
+  // Disparo Rápido de Reativação (1, 2 ou 3) Direto da Lista
+  const handleEnviarReativacaoDireta = async (lead: Lead, etapaId: EtapaPlaybookId) => {
+    if (!lead.telefone) {
+      setActionFeedback({ leadId: lead.id, success: false, msg: 'Sem telefone cadastrado' });
+      return;
+    }
+
+    setSendingLeadId(lead.id);
+    setActionFeedback(null);
+
+    const slugValido = lead.slug && lead.slug !== 'null' ? lead.slug : lead.id;
+    const diagnosticoUrl = `${BASE_APP_URL}/diagnostico/${slugValido}`;
+    const etapaInfo = ETAPAS_PLAYBOOK.find(e => e.id === etapaId)!;
+    const msg = gerarMensagemPorEtapa(
+      etapaId,
+      lead,
+      diagnosticoUrl,
+      lead.nicho || lead.buscas?.nicho,
+      lead.cidade || lead.buscas?.cidade
+    );
+
+    const res = await enviarMensagemEvolutionAPI(lead.telefone, msg);
+    setSendingLeadId(null);
+
+    if (res.success) {
+      setActionFeedback({ leadId: lead.id, success: true, msg: `${etapaInfo.curto} enviada!` });
+
+      const agora = new Date();
+      const dataFormatada = agora.toLocaleDateString('pt-BR');
+      const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const registroAutomatico = `[${dataFormatada} às ${horaFormatada}] ${etapaInfo.tagHistorico} enviada diretamente da Lista`;
+      const novoHistorico = lead.notas ? `${registroAutomatico}\n${lead.notas}` : registroAutomatico;
+
+      const updates = {
+        notas: novoHistorico,
+        status_funil: 'Em Negociação' as StatusFunil,
+        data_contato: agora.toISOString()
+      };
+
+      const salvo = await updateLeadInSupabase(lead.id, updates);
+      if (salvo) {
+        setLeads(prev => prev.map(l => l.id === lead.id ? { ...l, ...updates } : l));
+      }
     } else {
       setActionFeedback({ leadId: lead.id, success: false, msg: res.error || 'Erro no envio' });
     }
@@ -399,6 +465,29 @@ export default function ExplorarLeadsPage() {
           }`}
         >
           <span>🙋 Pediram Análise</span>
+        </button>
+
+        <button
+          onClick={() => { setTabEstagio('Em Negociação'); setPage(1); }}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tabEstagio === 'Em Negociação'
+              ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/20'
+              : 'bg-slate-900/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200 border border-slate-800'
+          }`}
+        >
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+          <span>🔄 Em Negociação & Reativação</span>
+        </button>
+
+        <button
+          onClick={() => { setTabEstagio('Cliente'); setPage(1); }}
+          className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            tabEstagio === 'Cliente'
+              ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/20'
+              : 'bg-slate-900/60 text-slate-400 hover:bg-slate-800 hover:text-slate-200 border border-slate-800'
+          }`}
+        >
+          <span>🏆 Clientes Fechados</span>
         </button>
 
       </div>
@@ -623,12 +712,12 @@ export default function ExplorarLeadsPage() {
                         <ScoreBadge nivel={lead.score_nivel} pontos={lead.score_pontos} />
                       </td>
 
-                      {/* Status do Funil com Seletor Direto */}
+                      {/* Status do Funil com Seletor Direto + Badge do Playbook */}
                       <td className="px-4 py-3.5">
                         <select
                           value={lead.status_funil}
                           onChange={(e) => handleStatusChangeDireto(lead.id, e.target.value as StatusFunil)}
-                          className="bg-slate-950 text-slate-200 text-xs font-bold px-2 py-1 rounded border border-slate-800 focus:outline-none focus:border-blue-500"
+                          className="bg-slate-950 text-slate-200 text-xs font-bold px-2 py-1 rounded border border-slate-800 focus:outline-none focus:border-blue-500 block w-full mb-1"
                         >
                           <option value="Aguardando Diagnóstico">Aguardando Diagnóstico</option>
                           <option value="Novo">Novo</option>
@@ -639,31 +728,68 @@ export default function ExplorarLeadsPage() {
                           <option value="Cliente">Cliente</option>
                           <option value="Descartado">Descartado</option>
                         </select>
+                        {(() => {
+                          const ultimaEtapa = obterUltimaEtapaPlaybook(lead);
+                          if (!ultimaEtapa) return null;
+                          return (
+                            <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold border ${ultimaEtapa.corBadge} mt-0.5`}>
+                              {ultimaEtapa.curto}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Ações de Disparo Rápido no WhatsApp (Sem precisar abrir a tela) */}
-                      <td className="px-4 py-3.5 text-right space-x-1.5">
+                      <td className="px-4 py-3.5 text-right space-x-1">
                         
                         {/* Botão Disparar Abordagem */}
                         <button
                           onClick={() => handleEnviarAbordagemDireta(lead)}
                           disabled={isSending}
                           title="Enviar mensagem de abordagem no WhatsApp"
-                          className="p-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/80 inline-flex items-center gap-1 text-xs px-2.5 font-bold transition-all disabled:opacity-50"
+                          className="p-1.5 rounded-lg bg-emerald-950/80 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/80 inline-flex items-center gap-1 text-xs px-2 font-bold transition-all disabled:opacity-50"
                         >
                           <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
                           <span>{isSending ? '...' : 'Abordar'}</span>
                         </button>
 
-                        {/* Botão Disparar Diagnóstico */}
+                        {/* Botão Disparar Diagnóstico + Valor R$697 */}
                         <button
                           onClick={() => handleEnviarDiagnosticoDireto(lead)}
                           disabled={isSending}
-                          title="Enviar link do Diagnóstico Web no WhatsApp"
-                          className="p-1.5 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 border border-cyan-800/80 inline-flex items-center gap-1 text-xs px-2.5 font-bold transition-all disabled:opacity-50"
+                          title="Enviar link do Diagnóstico + Mensagem de Valor R$697 no WhatsApp"
+                          className="p-1.5 rounded-lg bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 border border-cyan-800/80 inline-flex items-center gap-1 text-xs px-2 font-bold transition-all disabled:opacity-50"
                         >
                           <Send className="w-3.5 h-3.5 text-cyan-400" />
-                          <span>{isSending ? '...' : 'Enviar Diag.'}</span>
+                          <span>{isSending ? '...' : 'Diag+Valor'}</span>
+                        </button>
+
+                        {/* Botões Rápidos de Reativação */}
+                        <button
+                          onClick={() => handleEnviarReativacaoDireta(lead, 'reativacao_1')}
+                          disabled={isSending}
+                          title="Enviar Reativação 1 (24h — Conseguiu ver o diagnóstico?)"
+                          className="p-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900 text-amber-300 border border-amber-800/70 inline-flex items-center text-[11px] px-1.5 font-bold transition-all disabled:opacity-50"
+                        >
+                          <span>R1</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleEnviarReativacaoDireta(lead, 'reativacao_2')}
+                          disabled={isSending}
+                          title="Enviar Reativação 2 (Concorrência pegando os chamados)"
+                          className="p-1.5 rounded-lg bg-orange-950/70 hover:bg-orange-900 text-orange-300 border border-orange-800/70 inline-flex items-center text-[11px] px-1.5 font-bold transition-all disabled:opacity-50"
+                        >
+                          <span>R2</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleEnviarReativacaoDireta(lead, 'reativacao_3')}
+                          disabled={isSending}
+                          title="Enviar Reativação 3 (Última chamada / Liberação de Vaga)"
+                          className="p-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/70 inline-flex items-center text-[11px] px-1.5 font-bold transition-all disabled:opacity-50"
+                        >
+                          <span>R3</span>
                         </button>
 
                         {/* Ver Diagnóstico Web */}

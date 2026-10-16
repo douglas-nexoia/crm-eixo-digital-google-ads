@@ -8,13 +8,21 @@ import Link from 'next/link';
 import {
   ArrowLeft, FileText, Save,
   Phone, Globe, AlertCircle, MessageSquare, Sparkles, Clock, PlusCircle, Send, Check,
-  Pencil, X
+  Pencil, X, Copy, Zap
 } from 'lucide-react';
 import { getLocalLeads, saveLocalLead } from '@/lib/storage';
 import { getLeadBySlugOrIdFromSupabase, updateLeadInSupabase } from '@/lib/supabase-service';
 import { enviarMensagemEvolutionAPI } from '@/lib/evolution-service';
 import { gerarMensagemAbordagemIA } from '@/lib/openai-service';
-import { gerarMensagemPadrao, gerarMensagemDiagnostico } from '@/lib/mensagem-template';
+import {
+  ETAPAS_PLAYBOOK,
+  EtapaPlaybookId,
+  gerarMensagemDiagnostico,
+  gerarMensagemPropostaValor,
+  gerarMensagemPorEtapa,
+  obterEtapasConcluidas,
+  obterUltimaEtapaPlaybook
+} from '@/lib/mensagem-template';
 import { Lead, StatusFunil } from '@/lib/types';
 import { ScoreBadge } from '@/components/ScoreBadge';
 
@@ -23,14 +31,15 @@ export default function LeadDetalhesPage() {
   const leadId = params.id as string;
 
   const [lead, setLead] = useState<Lead | null>(null);
+  const [etapaAtiva, setEtapaAtiva] = useState<EtapaPlaybookId>('abordagem');
   const [mensagemText, setMensagemText] = useState<string>('');
   const [historicoNotas, setHistoricoNotas] = useState<string>('');
   const [novaNota, setNovaNota] = useState<string>('');
   const [statusFunil, setStatusFunil] = useState<StatusFunil>('Novo');
   const [saved, setSaved] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
 
-  // Edição do telefone: o scraper nem sempre acha o número, e ele costuma ser
-  // encontrado à mão depois.
+  // Edição do telefone
   const [editandoTelefone, setEditandoTelefone] = useState(false);
   const [telefoneInput, setTelefoneInput] = useState('');
   const [salvandoTelefone, setSalvandoTelefone] = useState(false);
@@ -40,7 +49,7 @@ export default function LeadDetalhesPage() {
   // Estados de IA e Disparos
   const [generatingIA, setGeneratingIA] = useState(false);
   const [sendingEvolution, setSendingEvolution] = useState(false);
-  const [sendingDiagnostico, setSendingDiagnostico] = useState(false);
+  const [sendingCombo, setSendingCombo] = useState(false);
   const [evolutionFeedback, setEvolutionFeedback] = useState<{ success: boolean; msg: string; manualLink?: string } | null>(null);
 
   // Novos Estados Inbound
@@ -71,12 +80,40 @@ export default function LeadDetalhesPage() {
         setTagGa4(targetLead.tags_rastreamento?.ga4 || false);
         setTagMetaPixel(targetLead.tags_rastreamento?.meta_pixel || false);
 
-        let msg = targetLead.mensagem_editada || targetLead.mensagem_sugerida;
-        if (!msg || !msg.trim()) {
-          msg = gerarMensagemPadrao(targetLead, targetLead.buscas?.nicho || targetLead.nicho, targetLead.buscas?.cidade || targetLead.cidade);
+        const slug = targetLead.slug && targetLead.slug !== 'null' ? targetLead.slug : targetLead.id;
+        const diagUrl = `${typeof window !== 'undefined' ? window.location.origin : 'https://crm.eixodigitalbr.com.br'}/diagnostico/${slug}`;
+
+        // Sugere automaticamente a próxima etapa lógica com base no histórico do lead
+        const concluidas = obterEtapasConcluidas(targetLead.notas, targetLead.status_funil);
+        let etapaInicial: EtapaPlaybookId = 'abordagem';
+
+        if (concluidas.includes('reativacao_2')) {
+          etapaInicial = 'reativacao_3';
+        } else if (concluidas.includes('reativacao_1')) {
+          etapaInicial = 'reativacao_2';
+        } else if (concluidas.includes('proposta_valor')) {
+          etapaInicial = 'reativacao_1';
+        } else if (concluidas.includes('diagnostico_link')) {
+          etapaInicial = 'proposta_valor';
+        } else if (concluidas.includes('abordagem')) {
+          etapaInicial = 'diagnostico_link';
         }
 
-        setMensagemText(msg);
+        setEtapaAtiva(etapaInicial);
+
+        if (etapaInicial === 'abordagem' && (targetLead.mensagem_editada || targetLead.mensagem_sugerida)) {
+          setMensagemText(targetLead.mensagem_editada || targetLead.mensagem_sugerida || '');
+        } else {
+          setMensagemText(
+            gerarMensagemPorEtapa(
+              etapaInicial,
+              targetLead,
+              diagUrl,
+              targetLead.buscas?.nicho || targetLead.nicho,
+              targetLead.buscas?.cidade || targetLead.cidade
+            )
+          );
+        }
       }
     }
     loadLead();
@@ -94,6 +131,29 @@ export default function LeadDetalhesPage() {
   const diagnosticoRelativePath = `/diagnostico/${slugValido}`;
   const diagnosticoPublicUrl = `${BASE_APP_URL}${diagnosticoRelativePath}`;
 
+  const etapasConcluidas = obterEtapasConcluidas(historicoNotas, statusFunil);
+  const etapaAtualInfo = ETAPAS_PLAYBOOK.find(e => e.id === etapaAtiva) || ETAPAS_PLAYBOOK[0];
+  const ultimaEtapaRegistrada = obterUltimaEtapaPlaybook({ ...lead, notas: historicoNotas });
+
+  const handleSelecionarEtapaPlaybook = (novaEtapa: EtapaPlaybookId) => {
+    setEtapaAtiva(novaEtapa);
+    setEvolutionFeedback(null);
+    const texto = gerarMensagemPorEtapa(
+      novaEtapa,
+      lead,
+      diagnosticoPublicUrl,
+      lead.buscas?.nicho || lead.nicho,
+      lead.buscas?.cidade || lead.cidade
+    );
+    setMensagemText(texto);
+  };
+
+  const handleCopiarMensagem = () => {
+    navigator.clipboard.writeText(mensagemText);
+    setCopiedMsg(true);
+    setTimeout(() => setCopiedMsg(false), 2000);
+  };
+
   const handleRegerarComIA = async () => {
     setGeneratingIA(true);
     const novaMsg = await gerarMensagemAbordagemIA(lead, lead.buscas?.nicho || lead.nicho, lead.buscas?.cidade || lead.cidade);
@@ -101,7 +161,24 @@ export default function LeadDetalhesPage() {
     setGeneratingIA(false);
   };
 
-  // 1. Disparar Mensagem de Abordagem Comercial
+  const determinarStatusParaEtapa = (etapa: EtapaPlaybookId, statusAtual: StatusFunil): StatusFunil => {
+    if (statusAtual === 'Cliente') return 'Cliente';
+    switch (etapa) {
+      case 'abordagem':
+        return statusAtual === 'Novo' || statusAtual === 'Aguardando Diagnóstico' ? 'Contatado' : statusAtual;
+      case 'diagnostico_link':
+        return 'Diagnóstico Enviado';
+      case 'proposta_valor':
+      case 'reativacao_1':
+      case 'reativacao_2':
+      case 'reativacao_3':
+      case 'objecao_financeira':
+      case 'link_cadastro':
+        return 'Em Negociação';
+    }
+  };
+
+  // 1. Disparar a mensagem da etapa selecionada no Playbook
   const handleEnviarEvolution = async () => {
     if (!lead.telefone) {
       setEvolutionFeedback({ success: false, msg: 'Este lead não possui telefone cadastrado.' });
@@ -115,25 +192,24 @@ export default function LeadDetalhesPage() {
     setSendingEvolution(false);
 
     if (res.success) {
-      setEvolutionFeedback({ success: true, msg: res.message || 'Mensagem enviada com sucesso!' });
+      setEvolutionFeedback({ success: true, msg: `${etapaAtualInfo.curto} enviada com sucesso no WhatsApp!` });
       
       const agora = new Date();
       const dataFormatada = agora.toLocaleDateString('pt-BR');
       const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
       
-      const registroAutomatico = `[${dataFormatada} às ${horaFormatada}] Mensagem de Abordagem enviada pelo WhatsApp`;
+      const registroAutomatico = `[${dataFormatada} às ${horaFormatada}] ${etapaAtualInfo.tagHistorico} enviada pelo WhatsApp`;
       const novoHistorico = historicoNotas ? `${registroAutomatico}\n${historicoNotas}` : registroAutomatico;
 
+      const novoStatus = determinarStatusParaEtapa(etapaAtiva, statusFunil);
       const dataContato = agora.toISOString();
       const updates = {
         mensagem_editada: mensagemText,
         notas: novoHistorico,
-        status_funil: 'Contatado' as StatusFunil,
+        status_funil: novoStatus,
         data_contato: dataContato
       };
 
-      // A mensagem já saiu. Se o registro falhar, avisar sem sugerir reenvio —
-      // reenviar mandaria a mensagem duas vezes para o lead.
       const salvo = await updateLeadInSupabase(lead.id, updates);
 
       if (!salvo) {
@@ -148,7 +224,7 @@ export default function LeadDetalhesPage() {
       saveLocalLead(updated);
       setLead(updated);
       setHistoricoNotas(novoHistorico);
-      setStatusFunil('Contatado');
+      setStatusFunil(novoStatus);
     } else {
       const cleanPhone = lead.telefone.replace(/\D/g, '');
       const waLink = `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodeURIComponent(mensagemText)}`;
@@ -160,62 +236,105 @@ export default function LeadDetalhesPage() {
     }
   };
 
-  // 2. Disparar Link do Diagnóstico Público no WhatsApp
-  const handleEnviarDiagnosticoWhatsApp = async () => {
+  // 2. Disparo Combo: Link do Diagnóstico + Proposta de Valor (R$697/mês) em sequência
+  const handleEnviarComboDiagnosticoEProposta = async () => {
     if (!lead.telefone) {
       setEvolutionFeedback({ success: false, msg: 'Este lead não possui telefone cadastrado.' });
       return;
     }
 
-    setSendingDiagnostico(true);
+    setSendingCombo(true);
     setEvolutionFeedback(null);
 
-    const mensagemDiagnostico = gerarMensagemDiagnostico(lead, diagnosticoPublicUrl);
+    const msgLink = gerarMensagemDiagnostico(lead, diagnosticoPublicUrl);
+    const msgProposta = gerarMensagemPropostaValor();
 
-    const res = await enviarMensagemEvolutionAPI(lead.telefone, mensagemDiagnostico);
-    setSendingDiagnostico(false);
+    // Envia primeiro o link do diagnóstico
+    const res1 = await enviarMensagemEvolutionAPI(lead.telefone, msgLink);
+    if (!res1.success) {
+      setSendingCombo(false);
+      const cleanPhone = lead.telefone.replace(/\D/g, '');
+      const textoCombinado = `${msgLink}\n\n${msgProposta}`;
+      const waLink = `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodeURIComponent(textoCombinado)}`;
+      setEvolutionFeedback({
+        success: false,
+        msg: 'Erro no envio automático. Clique ao lado para enviar manualmente no WhatsApp Web.',
+        manualLink: waLink
+      });
+      return;
+    }
 
-    if (res.success) {
-      setEvolutionFeedback({ success: true, msg: 'Relatório de Diagnóstico enviado no WhatsApp!' });
-      
-      const agora = new Date();
-      const dataFormatada = agora.toLocaleDateString('pt-BR');
-      const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      
-      const registroAutomatico = `[${dataFormatada} às ${horaFormatada}] Link do Diagnóstico Público enviado pelo WhatsApp\n(${diagnosticoPublicUrl})`;
-      const novoHistorico = historicoNotas ? `${registroAutomatico}\n${historicoNotas}` : registroAutomatico;
+    // Aguarda 1.5s para o WhatsApp gerar o preview do link antes de enviar os valores
+    await new Promise(resolve => setTimeout(resolve, 1500));
 
-      // Enviar o link não é o prospect aceitar nada — isso é ação sua. O
-      // aceite só existe quando ele pede o diagnóstico avançado na página.
-      const updates = {
-        notas: novoHistorico,
-        status_funil: 'Diagnóstico Enviado' as StatusFunil
-      };
+    const res2 = await enviarMensagemEvolutionAPI(lead.telefone, msgProposta);
+    setSendingCombo(false);
 
-      // Mesmo caso do envio de abordagem: o diagnóstico já foi para o lead.
-      const salvo = await updateLeadInSupabase(lead.id, updates);
+    const agora = new Date();
+    const dataFormatada = agora.toLocaleDateString('pt-BR');
+    const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
-      if (!salvo) {
-        setEvolutionFeedback({
-          success: false,
-          msg: 'Diagnóstico enviado, mas o registro não foi salvo. Não reenvie: atualize a página e ajuste o status à mão.'
-        });
-        return;
-      }
+    const registroAutomatico = res2.success
+      ? `[${dataFormatada} às ${horaFormatada}] [ETAPA: Proposta R$697 Enviada] Proposta R$697 enviada pelo WhatsApp\n[${dataFormatada} às ${horaFormatada}] [ETAPA: Diagnóstico Enviado] Link do Diagnóstico Público enviado pelo WhatsApp (${diagnosticoPublicUrl})`
+      : `[${dataFormatada} às ${horaFormatada}] [ETAPA: Diagnóstico Enviado] Link do Diagnóstico enviado (Proposta falhou no 2º envio)`;
 
+    const novoHistorico = historicoNotas ? `${registroAutomatico}\n${historicoNotas}` : registroAutomatico;
+    const novoStatus: StatusFunil = res2.success ? 'Em Negociação' : 'Diagnóstico Enviado';
+
+    const updates = {
+      notas: novoHistorico,
+      status_funil: novoStatus,
+      data_contato: agora.toISOString()
+    };
+
+    const salvo = await updateLeadInSupabase(lead.id, updates);
+
+    if (salvo) {
       const updated: Lead = { ...lead, ...updates };
       saveLocalLead(updated);
       setLead(updated);
       setHistoricoNotas(novoHistorico);
-      setStatusFunil('Diagnóstico Enviado');
-    } else {
-      const cleanPhone = lead.telefone.replace(/\D/g, '');
-      const waLink = `https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodeURIComponent(mensagemDiagnostico)}`;
-      setEvolutionFeedback({ 
-        success: false, 
-        msg: `Erro no envio automático. Deseja enviar de forma manual?`,
-        manualLink: waLink
-      });
+      setStatusFunil(novoStatus);
+    }
+
+    setEvolutionFeedback({
+      success: res2.success,
+      msg: res2.success
+        ? 'Link do Diagnóstico + Proposta de R$697 enviados em sequência com sucesso!'
+        : 'O Link foi enviado, mas a mensagem de valor falhou. Selecione a aba "3. Proposta R$697" e envie.'
+    });
+  };
+
+  // Atalho para registrar reação do lead em 1 clique
+  const handleRegistrarReacaoRapida = async (textoReacao: string, novoStatusOpcional?: StatusFunil, irParaEtapa?: EtapaPlaybookId) => {
+    const agora = new Date();
+    const dataFormatada = agora.toLocaleDateString('pt-BR');
+    const horaFormatada = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+    const novaLinha = `[${dataFormatada} às ${horaFormatada}] ${textoReacao}`;
+    const novoHistorico = historicoNotas ? `${novaLinha}\n${historicoNotas}` : novaLinha;
+    const statusFinal = novoStatusOpcional || statusFunil;
+
+    const updates = {
+      notas: novoHistorico,
+      status_funil: statusFinal
+    };
+
+    setErroSalvar(null);
+    const salvo = await updateLeadInSupabase(lead.id, updates);
+    if (!salvo) {
+      setErroSalvar('Não foi possível registrar no histórico.');
+      return;
+    }
+
+    const updated: Lead = { ...lead, ...updates };
+    saveLocalLead(updated);
+    setLead(updated);
+    setHistoricoNotas(novoHistorico);
+    setStatusFunil(statusFinal);
+
+    if (irParaEtapa) {
+      handleSelecionarEtapaPlaybook(irParaEtapa);
     }
   };
 
@@ -237,7 +356,6 @@ export default function LeadDetalhesPage() {
     setErroSalvar(null);
     const salvo = await updateLeadInSupabase(lead.id, updates);
 
-    // Não limpar o campo se falhou: a anotação digitada seria perdida.
     if (!salvo) {
       setErroSalvar('A anotação não foi salva. Veja o console para o motivo.');
       return;
@@ -252,8 +370,6 @@ export default function LeadDetalhesPage() {
     setTimeout(() => setSaved(false), 2000);
   };
 
-  // Aceita qualquer máscara; a normalização para o padrão internacional é feita
-  // na Edge Function de envio. Aqui só barramos o que nunca poderia ser válido.
   const digitosTelefone = telefoneInput.replace(/\D/g, '');
   const telefoneValido = digitosTelefone.length >= 10 && digitosTelefone.length <= 13;
 
@@ -269,8 +385,6 @@ export default function LeadDetalhesPage() {
     setSalvandoTelefone(true);
     setErroTelefone(null);
 
-    // updateLeadInSupabase devolve null quando nada foi gravado. Sem essa
-    // checagem a tela dava sucesso e o número sumia no refresh seguinte.
     const salvo = await updateLeadInSupabase(lead.id, { telefone });
     setSalvandoTelefone(false);
 
@@ -326,9 +440,14 @@ export default function LeadDetalhesPage() {
       {/* Header do Lead */}
       <div className="bg-slate-900/60 border border-slate-800/80 rounded-xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl">
         <div className="space-y-2">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-extrabold text-white">{lead.nome}</h1>
             <ScoreBadge nivel={lead.score_nivel} pontos={lead.score_pontos} />
+            {ultimaEtapaRegistrada && (
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold border ${ultimaEtapaRegistrada.corBadge}`}>
+                Último disparo: {ultimaEtapaRegistrada.curto}
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-400">
             <span className="flex items-center gap-1.5">
@@ -407,8 +526,8 @@ export default function LeadDetalhesPage() {
             <option value="Contatado">Contatado</option>
             <option value="Diagnóstico Enviado">Diagnóstico Enviado</option>
             <option value="Aceitou Diagnóstico">Aceitou Diagnóstico</option>
-            <option value="Em Negociação">Em Negociação</option>
-            <option value="Cliente">Cliente</option>
+            <option value="Em Negociação">Em Negociação / Reativação</option>
+            <option value="Cliente">Cliente Fechado</option>
             <option value="Descartado">Descartado</option>
           </select>
         </div>
@@ -563,25 +682,27 @@ export default function LeadDetalhesPage() {
 
         </div>
 
-        {/* Coluna 2 e 3: Editor de Mensagem e Histórico */}
+        {/* Coluna 2 e 3: Playbook de Mensagens, Reativação e Histórico */}
         <div className="lg:col-span-2 space-y-6">
           
           <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-bold text-slate-100">Mensagem Sugerida de Abordagem</h2>
-                <p className="text-xs text-slate-400">Edite a mensagem antes de disparar pelo WhatsApp.</p>
+                <h2 className="text-base font-bold text-slate-100">Central de Mensagens & Reativação (Playbook)</h2>
+                <p className="text-xs text-slate-400">
+                  Escolha a etapa abaixo para carregar a mensagem pronta. Itens com ✅ já foram enviados para este lead.
+                </p>
               </div>
               
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={handleRegerarComIA}
                   disabled={generatingIA}
                   className="flex items-center gap-1.5 bg-purple-950 hover:bg-purple-900 text-purple-300 border border-purple-800 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50"
-                  title="Gerar nova copy com OpenAI / ChatGPT"
+                  title="Gerar variação com IA"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                  <span>{generatingIA ? 'Gerando IA...' : 'Regerar com IA'}</span>
+                  <span>{generatingIA ? 'Gerando...' : 'IA'}</span>
                 </button>
 
                 <Link
@@ -595,61 +716,108 @@ export default function LeadDetalhesPage() {
               </div>
             </div>
 
+            {/* RÉGUA DE BOTÕES DO PLAYBOOK (Etapas 1 a 8) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              {ETAPAS_PLAYBOOK.map((item) => {
+                const selecionada = etapaAtiva === item.id;
+                const jaEnviada = etapasConcluidas.includes(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelecionarEtapaPlaybook(item.id)}
+                    className={`flex items-center justify-between gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border text-left transition-all cursor-pointer ${
+                      selecionada
+                        ? 'bg-emerald-600/20 border-emerald-500 text-white shadow-md shadow-emerald-950/50'
+                        : jaEnviada
+                          ? 'bg-slate-900/90 border-emerald-800/50 text-emerald-300 hover:bg-slate-800'
+                          : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:bg-slate-800/80 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className="truncate">{item.curto}</span>
+                    {jaEnviada && (
+                      <span className="shrink-0 w-4 h-4 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-[10px] text-emerald-400" title="Já enviada para este lead">
+                        ✓
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Descrição contextual da etapa selecionada */}
+            <div className="flex items-center justify-between bg-slate-950/80 border border-slate-800/80 rounded-lg px-3.5 py-2 text-xs">
+              <div>
+                <span className="font-bold text-emerald-400">{etapaAtualInfo.titulo}: </span>
+                <span className="text-slate-400">{etapaAtualInfo.descricao}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCopiarMensagem}
+                className="flex items-center gap-1 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded font-semibold shrink-0 ml-2 transition-colors"
+              >
+                {copiedMsg ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedMsg ? 'Copiado!' : 'Copiar Texto'}</span>
+              </button>
+            </div>
+
             <textarea
               value={mensagemText}
               onChange={(e) => setMensagemText(e.target.value)}
-              rows={8}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 focus:outline-none focus:border-blue-500 leading-relaxed font-sans"
+              rows={10}
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 focus:outline-none focus:border-emerald-500 leading-relaxed font-sans"
             />
 
-             {/* Banner de Feedback */}
-             {evolutionFeedback && (
-               <div className={`p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-                 evolutionFeedback.success 
-                   ? 'bg-emerald-950/60 border border-emerald-800 text-emerald-300' 
-                   : 'bg-red-950/60 border border-red-800 text-red-300'
-               }`}>
-                 <div className="flex items-center gap-2">
-                   {evolutionFeedback.success ? <Check className="w-4 h-4 text-emerald-400 shrink-0" /> : <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />}
-                   <span>{evolutionFeedback.msg}</span>
-                 </div>
-                 {evolutionFeedback.manualLink && (
-                   <a 
-                     href={evolutionFeedback.manualLink}
-                     target="_blank"
-                     rel="noreferrer"
-                     className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded text-xs uppercase tracking-wider text-center shrink-0 transition-colors"
-                   >
-                     Enviar Manualmente (WhatsApp Web)
-                   </a>
-                 )}
-               </div>
-             )}
+            {/* Banner de Feedback */}
+            {evolutionFeedback && (
+              <div className={`p-3 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+                evolutionFeedback.success 
+                  ? 'bg-emerald-950/60 border border-emerald-800 text-emerald-300' 
+                  : 'bg-red-950/60 border border-red-800 text-red-300'
+              }`}>
+                <div className="flex items-center gap-2">
+                  {evolutionFeedback.success ? <Check className="w-4 h-4 text-emerald-400 shrink-0" /> : <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />}
+                  <span>{evolutionFeedback.msg}</span>
+                </div>
+                {evolutionFeedback.manualLink && (
+                  <a 
+                    href={evolutionFeedback.manualLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3 py-1.5 rounded text-xs uppercase tracking-wider text-center shrink-0 transition-colors"
+                  >
+                    Enviar Manualmente (WhatsApp Web)
+                  </a>
+                )}
+              </div>
+            )}
 
             {/* Painel de Botões de Ação */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
               
               <div className="flex flex-wrap items-center gap-2.5">
                 
-                {/* Botão 1: Enviar Mensagem do Texto no WhatsApp */}
+                {/* Botão 1: Enviar a mensagem que está no editor */}
                 <button
                   onClick={handleEnviarEvolution}
-                  disabled={sendingEvolution || sendingDiagnostico}
-                  className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:opacity-50 text-white font-bold px-4 py-2.5 rounded-lg text-xs transition-all shadow-lg shadow-emerald-600/20"
+                  disabled={sendingEvolution || sendingCombo}
+                  className="flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 disabled:opacity-50 text-white font-bold px-4 py-2.5 rounded-lg text-xs transition-all shadow-lg shadow-emerald-600/20 cursor-pointer"
                 >
                   <MessageSquare className="w-4 h-4" />
-                  <span>{sendingEvolution ? 'Disparando...' : 'Enviar pelo WhatsApp'}</span>
+                  <span>
+                    {sendingEvolution ? 'Disparando...' : `Disparar: ${etapaAtualInfo.curto}`}
+                  </span>
                 </button>
 
-                {/* Botão 2: Enviar Link do Diagnóstico no WhatsApp */}
+                {/* Botão 2: Combo Link Diagnóstico + Proposta R$697 */}
                 <button
-                  onClick={handleEnviarDiagnosticoWhatsApp}
-                  disabled={sendingEvolution || sendingDiagnostico}
-                  className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white font-bold px-4 py-2.5 rounded-lg text-xs transition-all shadow-lg shadow-cyan-600/20"
-                  title="Envia a mensagem com o link oficial do Diagnóstico Web no WhatsApp do lead"
+                  onClick={handleEnviarComboDiagnosticoEProposta}
+                  disabled={sendingEvolution || sendingCombo}
+                  className="flex items-center gap-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white font-bold px-4 py-2.5 rounded-lg text-xs transition-all shadow-lg shadow-cyan-600/20 cursor-pointer"
+                  title="Envia o Link do Diagnóstico e logo em seguida a mensagem com a explicação e valor de R$697/mês"
                 >
-                  <Send className="w-4 h-4" />
-                  <span>{sendingDiagnostico ? 'Enviando Relatório...' : 'Enviar Diagnóstico no WhatsApp'}</span>
+                  <Zap className="w-4 h-4" />
+                  <span>{sendingCombo ? 'Enviando Link + Valor...' : 'Enviar Link + Proposta R$697'}</span>
                 </button>
 
               </div>
@@ -663,7 +831,7 @@ export default function LeadDetalhesPage() {
                 )}
                 <button
                   onClick={handleSalvarAlteracoes}
-                  className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors"
+                  className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>{saved ? 'Salvo!' : 'Salvar Alterações'}</span>
@@ -673,34 +841,69 @@ export default function LeadDetalhesPage() {
             </div>
           </div>
 
-          {/* Histórico Automático + Nova Anotação */}
+          {/* Registro Rápido de Resposta / Situação do Lead + Histórico */}
           <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-slate-200 flex items-center gap-2">
                 <Clock className="w-4 h-4 text-blue-400" />
-                <span>Histórico de Atividades & Anotações</span>
+                <span>O que aconteceu após o envio? (Marcar com 1 clique)</span>
               </h2>
             </div>
 
-            <div className="flex items-center gap-2">
+            {/* Botões de Situação Rápida */}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleRegistrarReacaoRapida('👻 [SITUAÇÃO] Visualizou / Não respondeu — agendado para Reativação', 'Em Negociação', 'reativacao_1')}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-950/60 hover:bg-amber-900/80 text-amber-300 border border-amber-800/60 transition-colors cursor-pointer"
+              >
+                👻 Sumiu / Não Respondeu (Abrir Reativação)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRegistrarReacaoRapida('💸 [OBJEÇÃO] Disse que está sem dinheiro no momento', 'Em Negociação', 'objecao_financeira')}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-yellow-950/60 hover:bg-yellow-900/80 text-yellow-300 border border-yellow-800/60 transition-colors cursor-pointer"
+              >
+                💸 Disse que está Sem Dinheiro (Carregar Quebra de Objeção)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRegistrarReacaoRapida('🔥 [AVANÇOU] Demonstrou interesse em fechar — enviando cadastro', 'Em Negociação', 'link_cadastro')}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/80 text-cyan-300 border border-cyan-800/60 transition-colors cursor-pointer"
+              >
+                🔥 Quer Avançar (Carregar Link de Cadastro)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleRegistrarReacaoRapida('✅ [FECHADO] Cliente realizou cadastro e fechou parceria!', 'Cliente')}
+                className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-800/60 transition-colors cursor-pointer"
+              >
+                ✅ Fechou Contrato (Mover p/ Cliente)
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
               <input
                 type="text"
                 value={novaNota}
                 onChange={(e) => setNovaNota(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleAdicionarNota()}
-                placeholder="Escreva uma nova anotação sobre este lead..."
+                placeholder="Escreva uma observação livre (ex: pediu para chamar dia 05)..."
                 className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-blue-500"
               />
               <button
                 onClick={handleAdicionarNota}
-                className="flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-700 transition-colors"
+                className="flex items-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-700 transition-colors cursor-pointer"
               >
                 <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Adicionar</span>
+                <span>Adicionar Nota</span>
               </button>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-4 text-xs font-mono text-slate-300 leading-relaxed whitespace-pre-wrap max-h-48 overflow-y-auto">
+            <div className="bg-slate-950 border border-slate-800/80 rounded-xl p-4 text-xs font-mono text-slate-300 leading-relaxed whitespace-pre-wrap max-h-56 overflow-y-auto">
               {historicoNotas ? (
                 historicoNotas
               ) : (
