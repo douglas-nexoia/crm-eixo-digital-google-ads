@@ -1,9 +1,4 @@
-// Envio de WhatsApp via Evolution GO.
-//
-// Por que mora aqui e não numa rota do Next: o Cloudflare Workers recusa
-// fetch para endereço IP literal (devolve "error code: 1003", Direct IP Access
-// Not Allowed), e o Evolution responde em http://<ip>:4000. O runtime Deno do
-// Supabase não tem essa restrição — medido em 231ms na sonda.
+// Envio de WhatsApp via Evolution API (https://whatsapp.eixodigitalbr.com.br).
 //
 // A verificação de JWT padrão do Supabase NÃO basta como autenticação: a anon
 // key é um JWT válido e é pública. Por isso exigimos abaixo um usuário de

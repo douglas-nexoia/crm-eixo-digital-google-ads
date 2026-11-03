@@ -1,8 +1,6 @@
 /**
- * Envio de WhatsApp via Edge Function do Supabase.
- *
- * Saiu da rota /api/whatsapp/send do Next porque o Cloudflare Workers recusa
- * fetch para endereço IP literal, e o Evolution responde em http://<ip>:4000.
+ * Envio de WhatsApp via Edge Function do Supabase conectado à Evolution API
+ * em https://whatsapp.eixodigitalbr.com.br.
  *
  * O invoke anexa sozinho o token da sessão atual no Authorization — é ele que
  * a função usa para confirmar que quem chama é um usuário logado.
