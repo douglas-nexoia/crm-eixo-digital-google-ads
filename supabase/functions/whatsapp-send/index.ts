@@ -74,7 +74,7 @@ Deno.serve(async (req) => {
     // 2. Credenciais ---------------------------------------------------------
     const apiUrl = Deno.env.get('EVOLUTION_API_URL')?.trim();
     const apiKey = Deno.env.get('EVOLUTION_API_KEY')?.trim();
-    const instancia = Deno.env.get('EVOLUTION_INSTANCE')?.trim();
+    const instancia = (Deno.env.get('EVOLUTION_INSTANCE') || Deno.env.get('EVOLUTION_INSTANCE_NAME'))?.trim();
 
     if (!apiUrl || !apiKey || !instancia) {
       console.error('Faltam EVOLUTION_API_URL, EVOLUTION_API_KEY ou EVOLUTION_INSTANCE.');
