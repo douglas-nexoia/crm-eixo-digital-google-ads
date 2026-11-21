@@ -2,8 +2,21 @@
 
 import React, { useState } from 'react';
 import {
-  Search, Sparkles, CheckCircle2, ArrowRight, ShieldCheck, MapPin,
-  Building2, Phone, Globe, Flame, Loader2, MessageCircle, ExternalLink, RotateCcw
+  Search,
+  CheckCircle2,
+  ArrowRight,
+  ShieldCheck,
+  MapPin,
+  Building2,
+  Phone,
+  Globe,
+  Wrench,
+  Loader2,
+  MessageCircle,
+  ExternalLink,
+  RotateCcw,
+  Smartphone,
+  BarChart3,
 } from 'lucide-react';
 
 const NICHOS_COMUNS = [
@@ -27,7 +40,6 @@ export const SolicitarDiagnostico: React.FC = () => {
   const [stepScan, setStepScan] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Estado de Sucesso / Entrega no WhatsApp
   const [concluido, setConcluido] = useState(false);
   const [resultado, setResultado] = useState<{ slug: string; urlDiagnostico: string } | null>(null);
 
@@ -49,7 +61,7 @@ export const SolicitarDiagnostico: React.FC = () => {
 
     const telLimpo = telefone.replace(/\D/g, '');
     if (!nome.trim() || !cidade.trim() || telLimpo.length < 10) {
-      setErrorMsg('Por favor, preencha o nome da empresa, cidade e um WhatsApp válido com DDD.');
+      setErrorMsg('Preencha o nome da empresa, cidade e um WhatsApp válido com DDD.');
       return;
     }
 
@@ -59,8 +71,8 @@ export const SolicitarDiagnostico: React.FC = () => {
     try {
       const nichoFinal = nicho.startsWith('Outro') && nichoOutro.trim() ? nichoOutro.trim() : nicho;
 
-      setTimeout(() => setStepScan(2), 1000);
-      setTimeout(() => setStepScan(3), 2000);
+      setTimeout(() => setStepScan(2), 900);
+      setTimeout(() => setStepScan(3), 1800);
 
       const res = await fetch('/api/solicitar', {
         method: 'POST',
@@ -86,8 +98,7 @@ export const SolicitarDiagnostico: React.FC = () => {
         setResultado({ slug: data.slug, urlDiagnostico: data.urlDiagnostico });
         setIsSubmitting(false);
         setConcluido(true);
-      }, 1000);
-
+      }, 600);
     } catch (err: any) {
       console.error(err);
       setErrorMsg(err.message || 'Ocorreu um erro ao gerar seu diagnóstico. Tente novamente.');
@@ -109,154 +120,177 @@ export const SolicitarDiagnostico: React.FC = () => {
     setErrorMsg(null);
   };
 
+  const nichoExibicao = nicho.startsWith('Outro') && nichoOutro.trim() ? nichoOutro.trim() : nicho;
+  const linkLaudo = resultado?.slug ? `/diagnostico/${resultado.slug}` : resultado?.urlDiagnostico;
+
   return (
-    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col justify-between selection:bg-cyan-500/30 selection:text-cyan-200">
-      
-      {/* HEADER / NAVBAR */}
-      <header className="border-b border-slate-800/80 bg-[#0d1522]/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between">
+    <div className="min-h-screen bg-zinc-100 text-zinc-800 antialiased font-inter flex flex-col justify-between">
+      {/* Cabeçalho alinhado ao laudo */}
+      <header className="bg-white border-b border-zinc-200 sticky top-0 z-40">
+        <div className="max-w-[880px] mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-500 to-emerald-400 flex items-center justify-center font-black text-[#08130F] text-sm shadow-[0_0_15px_rgba(6,182,212,0.3)]">
+            <div className="w-8 h-8 rounded-lg bg-emerald-800 text-white flex items-center justify-center font-black text-sm shrink-0">
               E
             </div>
             <div>
-              <span className="font-bold text-white tracking-wide text-sm md:text-base">EIXO DIGITAL</span>
-              <span className="text-xs text-cyan-400 font-mono block tracking-wider uppercase">Google Ads &amp; Presença Digital</span>
+              <span className="text-sm font-bold text-zinc-900 block leading-tight">Eixo Digital</span>
+              <span className="text-xs text-zinc-500 block leading-tight">
+                Raio-X de Clientes no Google
+              </span>
             </div>
           </div>
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-800/60 text-emerald-300 text-xs font-medium">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            Diagnóstico 100% Gratuito
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+            <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
+            <span>100% Gratuito</span>
           </div>
         </div>
       </header>
 
-      {/* HERO & FORM SECTION */}
-      <main className="max-w-4xl mx-auto px-4 py-8 md:py-14 w-full">
-        
+      <main className="max-w-[760px] mx-auto px-4 sm:px-6 py-7 sm:py-10 w-full">
         {concluido ? (
-          /* ================= TELA DE OBRIGADO / ENVIADO NO WHATSAPP ================= */
-          <div className="max-w-2xl mx-auto bg-[#0f1a2a]/95 border border-emerald-500/30 rounded-3xl p-6 sm:p-10 shadow-2xl shadow-emerald-950/30 backdrop-blur-md text-center relative overflow-hidden animate-in fade-in zoom-in-95 duration-300">
-            
-            <div className="absolute -top-24 -right-24 w-64 h-64 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none"></div>
-            <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
-
-            {/* ÍCONE DE SUCESSO */}
-            <div className="w-20 h-20 rounded-full bg-emerald-950/80 border-2 border-emerald-500 mx-auto flex items-center justify-center mb-6 shadow-[0_0_30px_rgba(16,185,129,0.35)]">
-              <CheckCircle2 className="w-10 h-10 text-emerald-400" />
+          /* ── Tela de Sucesso (Tema Claro) ──────────────────────────────── */
+          <div className="max-w-xl mx-auto bg-white border border-zinc-200 rounded-2xl p-6 sm:p-9 shadow-sm text-center space-y-6">
+            <div className="w-16 h-16 rounded-full bg-emerald-50 border-2 border-emerald-600 mx-auto flex items-center justify-center text-emerald-700">
+              <CheckCircle2 className="w-8 h-8" />
             </div>
 
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs font-semibold uppercase tracking-wider mb-3">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-              Diagnóstico Gerado com Sucesso
+            <div className="space-y-2">
+              <span className="inline-block text-xs font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                Raio-X Gerado
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-black text-zinc-900 tracking-tight leading-tight">
+                Pronto! Enviamos para o seu WhatsApp
+              </h2>
+              <p className="text-sm text-zinc-600 leading-relaxed max-w-md mx-auto">
+                O levantamento da <strong className="text-zinc-900">{nome}</strong> em{' '}
+                <strong className="text-zinc-900">{cidade}</strong> já está disponível abaixo e no número informado.
+              </p>
             </div>
 
-            <h2 className="text-2xl sm:text-3xl md:text-4xl font-black text-white tracking-tight leading-tight mb-4">
-              Prontinho! Seu Laudo foi enviado para o seu <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-300">WhatsApp</span>
-            </h2>
-
-            <p className="text-slate-300 text-sm sm:text-base leading-relaxed max-w-lg mx-auto mb-8">
-              Enviamos a análise de presença no Google e a estimativa de clientes da <strong className="text-white font-semibold">{nome}</strong> diretamente para o número informado.
-            </p>
-
-            {/* CARD COM OS DADOS ENVIADOS */}
-            <div className="bg-[#09111c] border border-slate-800 rounded-2xl p-5 mb-8 text-left space-y-3 shadow-inner">
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                <span className="text-xs text-slate-400">Empresa:</span>
-                <span className="text-sm font-bold text-white truncate max-w-[240px]">{nome}</span>
+            {/* Resumo dos dados informados */}
+            <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 text-left space-y-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200">
+                <span className="text-xs text-zinc-500">Empresa</span>
+                <span className="font-bold text-zinc-900 truncate max-w-[240px]">{nome}</span>
               </div>
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                <span className="text-xs text-slate-400">Região:</span>
-                <span className="text-sm font-medium text-slate-200">{cidade}</span>
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200">
+                <span className="text-xs text-zinc-500">Cidade</span>
+                <span className="font-semibold text-zinc-800">{cidade}</span>
               </div>
-              <div className="flex items-center justify-between border-b border-slate-800/80 pb-2.5">
-                <span className="text-xs text-slate-400">Nicho:</span>
-                <span className="text-sm font-medium text-slate-200">{nicho.startsWith('Outro') && nichoOutro ? nichoOutro : nicho}</span>
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200">
+                <span className="text-xs text-zinc-500">Especialidade</span>
+                <span className="font-medium text-zinc-800 truncate max-w-[240px]">
+                  {nichoExibicao}
+                </span>
               </div>
-              <div className="flex items-center justify-between pt-0.5">
-                <span className="text-xs text-slate-400">WhatsApp de Envio:</span>
-                <span className="text-sm font-mono font-bold text-emerald-400 flex items-center gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-zinc-500">WhatsApp</span>
+                <span className="font-bold text-emerald-800 flex items-center gap-1.5">
                   <Phone className="w-3.5 h-3.5" />
                   {telefone}
                 </span>
               </div>
             </div>
 
-            {/* BOTÕES DE AÇÃO */}
-            <div className="space-y-3.5">
-              <a
-                href={`https://wa.me/5511944530448?text=${encodeURIComponent(`Olá Douglas! Acabei de solicitar o diagnóstico da ${nome} (${cidade}) no formulário.`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-[#071318] font-black py-4 px-6 rounded-xl text-base sm:text-lg shadow-[0_0_25px_rgba(16,185,129,0.35)] transition-all flex items-center justify-center gap-2.5 cursor-pointer transform active:scale-[0.99]"
-              >
-                <MessageCircle className="w-5 h-5" />
-                <span>ABRIR CONVERSA NO WHATSAPP</span>
-              </a>
-
-              {resultado?.urlDiagnostico && (
+            {/* Ações Diretas */}
+            <div className="space-y-3">
+              {linkLaudo && (
                 <a
-                  href={resultado.urlDiagnostico}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full bg-[#132032] hover:bg-[#1a2c44] border border-slate-700 text-slate-300 hover:text-white font-semibold py-3 px-5 rounded-xl text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  href={linkLaudo}
+                  className="w-full bg-emerald-800 hover:bg-emerald-900 text-white font-extrabold py-4 px-6 rounded-xl text-base shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>Visualizar laudo técnico online</span>
-                  <ExternalLink className="w-4 h-4 text-cyan-400" />
+                  <span>Ver Meu Raio-X Agora</span>
+                  <ExternalLink className="w-4 h-4" />
                 </a>
               )}
+
+              <a
+                href={`https://wa.me/5511944530448?text=${encodeURIComponent(
+                  `Olá Douglas! Acabei de gerar o raio-X da ${nome} (${cidade}) e queria tirar uma dúvida.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full bg-white hover:bg-emerald-50 border border-emerald-300 text-emerald-900 font-bold py-3.5 px-5 rounded-xl text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <MessageCircle className="w-4 h-4 text-emerald-700" />
+                <span>Conversar com o Douglas no WhatsApp</span>
+              </a>
             </div>
 
-            {/* BOTÃO PARA NOVO DIAGNÓSTICO */}
-            <div className="mt-8 pt-6 border-t border-slate-800/80">
+            <div className="pt-4 border-t border-zinc-200">
               <button
                 onClick={handleReset}
-                className="text-xs text-slate-500 hover:text-slate-300 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                type="button"
+                className="text-xs font-medium text-zinc-500 hover:text-zinc-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Solicitar diagnóstico para outra empresa</span>
+                <span>Consultar outra empresa</span>
               </button>
             </div>
-
           </div>
         ) : (
-          /* ================= FORMULÁRIO DE CAPTAÇÃO ================= */
-          <>
-            {/* BADGE DE TOPO */}
-            <div className="text-center mb-8">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-cyan-950/70 border border-cyan-800/80 text-cyan-300 text-xs font-semibold uppercase tracking-wider mb-4 shadow-[0_0_20px_rgba(6,182,212,0.15)]">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400 animate-spin" style={{ animationDuration: '4s' }} />
-                Raio-X de Presença & Leilão do Google
-              </div>
-              <h1 className="text-2xl sm:text-4xl md:text-5xl font-black text-white tracking-tight leading-[1.15] max-w-3xl mx-auto">
-                Descubra o potencial de clientes da sua empresa no <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-emerald-400">Google Ads</span>
+          /* ── Formulário Claro & Direto ────────────────────────────────── */
+          <div className="space-y-6">
+            <div className="text-center space-y-2.5">
+              <h1 className="text-2xl sm:text-4xl font-black text-zinc-900 tracking-tight leading-tight">
+                Veja quantas pessoas procuram conserto{' '}
+                <span className="text-emerald-800">na sua cidade</span> no Google
               </h1>
-              <p className="mt-3.5 text-slate-300 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
-                Receba um laudo técnico completo mostrando a sua posição em relação aos concorrentes locais e quanto custa anunciar no leilão da sua cidade.
+              <p className="text-sm sm:text-base text-zinc-600 max-w-xl mx-auto leading-relaxed">
+                Preencha os dados da sua assistência e receba o raio-X visual direto no seu WhatsApp.
               </p>
             </div>
 
-            {/* CARD DO FORMULÁRIO */}
-            <div className="bg-[#0f1a2a]/90 border border-slate-800 rounded-2xl p-6 sm:p-8 md:p-10 shadow-2xl shadow-cyan-950/20 backdrop-blur-sm relative overflow-hidden">
-              
-              <div className="absolute -top-24 -right-24 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
-              <div className="absolute -bottom-24 -left-24 w-64 h-64 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none"></div>
+            {/* 3 Mini-Cartões do que vem no Raio-X */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="bg-white border border-zinc-200 rounded-xl p-3.5 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
+                  <BarChart3 className="w-4 h-4" />
+                </div>
+                <div>
+                  <strong className="text-xs font-bold text-zinc-900 block">Buscas por mês</strong>
+                  <span className="text-xs text-zinc-600">Quantos chamados existem aí perto</span>
+                </div>
+              </div>
 
+              <div className="bg-white border border-zinc-200 rounded-xl p-3.5 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <strong className="text-xs font-bold text-zinc-900 block">Tela do celular</strong>
+                  <span className="text-xs text-zinc-600">Quem o cliente acha primeiro hoje</span>
+                </div>
+              </div>
+
+              <div className="bg-white border border-zinc-200 rounded-xl p-3.5 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <strong className="text-xs font-bold text-zinc-900 block">Semáforo rápido</strong>
+                  <span className="text-xs text-zinc-600">Os 3 pontos para receber chamados</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Card Branco do Formulário */}
+            <div className="bg-white border border-zinc-200 rounded-2xl p-5 sm:p-8 shadow-sm">
               {errorMsg && (
-                <div className="mb-6 p-4 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-sm flex items-center gap-3">
-                  <span className="text-lg">⚠️</span>
-                  <span>{errorMsg}</span>
+                <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-sm font-medium">
+                  {errorMsg}
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-5">
-                
-                {/* LINHA 1: NOME E CIDADE */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-bold text-slate-200 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <Building2 className="w-4 h-4 text-cyan-400" />
-                      Nome da sua Empresa <span className="text-cyan-400">*</span>
+                    <label className="text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>
+                        Nome da Empresa <span className="text-rose-600">*</span>
+                      </span>
                     </label>
                     <input
                       type="text"
@@ -265,41 +299,44 @@ export const SolicitarDiagnostico: React.FC = () => {
                       value={nome}
                       onChange={(e) => setNome(e.target.value)}
                       disabled={isSubmitting}
-                      className="w-full bg-[#09101a] border border-slate-700/80 rounded-xl px-4 py-3.5 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all"
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-4 py-3 text-zinc-900 placeholder:text-zinc-400 text-base focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-all"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-slate-200 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <MapPin className="w-4 h-4 text-cyan-400" />
-                      Cidade e Estado <span className="text-cyan-400">*</span>
+                    <label className="text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>
+                        Cidade e Estado <span className="text-rose-600">*</span>
+                      </span>
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="Ex: Sorocaba/SP ou São Paulo/SP"
+                      placeholder="Ex: Sorocaba/SP ou Campinas/SP"
                       value={cidade}
                       onChange={(e) => setCidade(e.target.value)}
                       disabled={isSubmitting}
-                      className="w-full bg-[#09101a] border border-slate-700/80 rounded-xl px-4 py-3.5 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all"
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-4 py-3 text-zinc-900 placeholder:text-zinc-400 text-base focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-all"
                     />
                   </div>
                 </div>
 
-                {/* LINHA 2: NICHO / SEGMENTO */}
                 <div>
-                  <label className="block text-sm font-bold text-slate-200 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                    <Flame className="w-4 h-4 text-cyan-400" />
-                    Seu Nicho / Especialidade <span className="text-cyan-400">*</span>
+                  <label className="text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                    <Wrench className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>
+                      O que você conserta / Especialidade <span className="text-rose-600">*</span>
+                    </span>
                   </label>
                   <select
                     value={nicho}
                     onChange={(e) => setNicho(e.target.value)}
                     disabled={isSubmitting}
-                    className="w-full bg-[#09101a] border border-slate-700/80 rounded-xl px-4 py-3.5 text-white text-base focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all cursor-pointer"
+                    className="w-full bg-white border border-zinc-300 rounded-xl px-4 py-3 text-zinc-900 text-base focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-all cursor-pointer"
                   >
                     {NICHOS_COMUNS.map((n) => (
-                      <option key={n} value={n} className="bg-[#09101a] text-slate-100">
+                      <option key={n} value={n}>
                         {n}
                       </option>
                     ))}
@@ -308,21 +345,22 @@ export const SolicitarDiagnostico: React.FC = () => {
                   {nicho.startsWith('Outro') && (
                     <input
                       type="text"
-                      placeholder="Qual é o seu segmento? (Ex: Assistência de Fogões, TV...)"
+                      placeholder="Qual é o seu serviço? (Ex: Conserto de fogões, TVs...)"
                       value={nichoOutro}
                       onChange={(e) => setNichoOutro(e.target.value)}
                       disabled={isSubmitting}
-                      className="mt-3 w-full bg-[#09101a] border border-slate-700/80 rounded-xl px-4 py-3.5 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all"
+                      className="mt-2.5 w-full bg-white border border-zinc-300 rounded-xl px-4 py-3 text-zinc-900 placeholder:text-zinc-400 text-base focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-all"
                     />
                   )}
                 </div>
 
-                {/* LINHA 3: WHATSAPP E SITE */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-bold text-slate-200 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <Phone className="w-4 h-4 text-emerald-400" />
-                      Seu WhatsApp com DDD <span className="text-emerald-400">*</span>
+                    <label className="text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>
+                        Seu WhatsApp com DDD <span className="text-rose-600">*</span>
+                      </span>
                     </label>
                     <input
                       type="tel"
@@ -331,17 +369,20 @@ export const SolicitarDiagnostico: React.FC = () => {
                       value={telefone}
                       onChange={handleTelefoneChange}
                       disabled={isSubmitting}
-                      className="w-full bg-[#09101a] border border-slate-700/80 rounded-xl px-4 py-3.5 text-white placeholder-slate-500 text-base font-mono focus:outline-none focus:border-emerald-400 focus:ring-1 focus:ring-emerald-400 transition-all"
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-4 py-3 text-zinc-900 placeholder:text-zinc-400 text-base focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-all"
                     />
-                    <span className="text-xs text-slate-400 mt-1.5 block">
-                      O laudo completo e o comparativo serão enviados para este WhatsApp.
+                    <span className="text-xs text-zinc-500 mt-1 block">
+                      Enviamos o link do raio-X direto neste número.
                     </span>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-slate-200 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <Globe className="w-4 h-4 text-cyan-400" />
-                      Site ou Instagram <span className="text-slate-400 font-normal text-xs">(Opcional)</span>
+                    <label className="text-xs font-bold text-zinc-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>
+                        Site ou Instagram{' '}
+                        <span className="text-zinc-400 font-normal normal-case">(Opcional)</span>
+                      </span>
                     </label>
                     <input
                       type="text"
@@ -353,120 +394,122 @@ export const SolicitarDiagnostico: React.FC = () => {
                       autoCorrect="off"
                       autoCapitalize="none"
                       spellCheck={false}
-                      className="w-full bg-[#09101a] border border-slate-700/80 rounded-xl px-4 py-3.5 text-white placeholder-slate-500 text-base focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 transition-all"
+                      className="w-full bg-white border border-zinc-300 rounded-xl px-4 py-3 text-zinc-900 placeholder:text-zinc-400 text-base focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15 transition-all"
                     />
-                    <span className="text-xs text-slate-400 mt-1.5 block">
-                      Caso já possua site para auditarmos tags de tráfego.
+                    <span className="text-xs text-zinc-500 mt-1 block">
+                      Se tiver site, testamos a velocidade dele no celular.
                     </span>
                   </div>
                 </div>
 
-                {/* BOTÃO DE SUBMISSÃO */}
-                <div className="pt-3">
+                <div className="pt-2">
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full bg-gradient-to-r from-cyan-500 via-sky-400 to-emerald-400 hover:from-cyan-400 hover:to-emerald-300 text-[#071318] font-black py-4 px-6 rounded-xl text-base sm:text-lg shadow-[0_0_25px_rgba(6,182,212,0.35)] transition-all transform active:scale-[0.99] flex items-center justify-center gap-3 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
+                    className="w-full bg-emerald-800 hover:bg-emerald-900 disabled:opacity-70 disabled:cursor-not-allowed text-white font-extrabold py-4 px-6 rounded-xl text-base shadow-sm transition-all flex items-center justify-center gap-2.5 cursor-pointer"
                   >
                     {isSubmitting ? (
                       <>
                         <Loader2 className="w-5 h-5 animate-spin" />
-                        <span>Processando Diagnóstico do Google...</span>
+                        <span>Montando seu Raio-X...</span>
                       </>
                     ) : (
                       <>
                         <Search className="w-5 h-5" />
-                        <span>RECEBER DIAGNÓSTICO NO WHATSAPP</span>
-                        <ArrowRight className="w-5 h-5 ml-1" />
+                        <span>RECEBER RAIO-X NO WHATSAPP</span>
+                        <ArrowRight className="w-5 h-5" />
                       </>
                     )}
                   </button>
                 </div>
 
-                {/* GARANTIAS / BENEFÍCIOS */}
-                <div className="pt-4 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm text-slate-300">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>100% Gratuito e Instantâneo</span>
+                <div className="pt-4 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs text-zinc-600 font-medium">
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>Gratuito e pronto na hora</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <span>Dados Oficiais do Leilão</span>
+                  <div className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>Dados de busca da sua cidade</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    <span>Sem compromisso comercial</span>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>Sem compromisso</span>
                   </div>
                 </div>
-
               </form>
-
             </div>
-          </>
+          </div>
         )}
-
       </main>
 
-      {/* MODAL DE SCANNER / PROGRESSO EM TEMPO REAL */}
+      {/* Modal de Progresso (Tema Claro) */}
       {isSubmitting && (
-        <div className="fixed inset-0 z-50 bg-[#060a10]/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-[#0f1a2a] border border-slate-800 rounded-2xl p-6 sm:p-8 max-w-md w-full text-center shadow-2xl shadow-cyan-950/40 animate-in fade-in zoom-in-95 duration-200">
-            
-            <div className="w-16 h-16 rounded-full bg-cyan-950/80 border border-cyan-700/60 mx-auto flex items-center justify-center mb-5 text-cyan-400 shadow-[0_0_25px_rgba(6,182,212,0.3)]">
+        <div className="fixed inset-0 z-50 bg-zinc-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-zinc-200 rounded-2xl p-6 sm:p-8 max-w-md w-full text-center shadow-xl">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 mx-auto flex items-center justify-center mb-4 text-emerald-700">
               {stepScan < 4 ? (
-                <Loader2 className="w-8 h-8 animate-spin" />
+                <Loader2 className="w-7 h-7 animate-spin" />
               ) : (
-                <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+                <CheckCircle2 className="w-7 h-7 text-emerald-700" />
               )}
             </div>
 
-            <h3 className="text-xl font-bold text-white mb-2">
-              {stepScan < 4 ? 'Analisando sua Presença no Google...' : 'Diagnóstico Concluído!'}
+            <h3 className="text-lg font-black text-zinc-900 mb-1">
+              {stepScan < 4 ? 'Montando o Raio-X...' : 'Raio-X Concluído!'}
             </h3>
-            <p className="text-sm text-slate-400 mb-6">
-              Avaliando mercado de <strong className="text-slate-200">{nicho}</strong> em <strong className="text-slate-200">{cidade}</strong>.
+            <p className="text-xs sm:text-sm text-zinc-600 mb-5">
+              Verificando demanda em <strong className="text-zinc-900">{cidade}</strong>
             </p>
 
-            {/* BARRA DE ETAPAS */}
-            <div className="space-y-3 text-left mb-6">
-              <div className={`p-3 rounded-lg border text-sm flex items-center gap-3 transition-all ${
-                stepScan >= 1 ? 'bg-cyan-950/40 border-cyan-800/80 text-cyan-200' : 'bg-slate-900/40 border-slate-800 text-slate-500'
-              }`}>
-                {stepScan > 1 ? '✓' : '1.'} Localizando sua empresa e concorrentes no Google...
-              </div>
-
-              <div className={`p-3 rounded-lg border text-sm flex items-center gap-3 transition-all ${
-                stepScan >= 2 ? 'bg-cyan-950/40 border-cyan-800/80 text-cyan-200' : 'bg-slate-900/40 border-slate-800 text-slate-500'
-              }`}>
-                {stepScan > 2 ? '✓' : '2.'} Calculando custos do leilão e volume de buscas na sua cidade...
-              </div>
-
-              <div className={`p-3 rounded-lg border text-sm flex items-center gap-3 transition-all ${
-                stepScan >= 3 ? 'bg-cyan-950/40 border-cyan-800/80 text-cyan-200' : 'bg-slate-900/40 border-slate-800 text-slate-500'
-              }`}>
-                {stepScan >= 4 ? '✓' : '3.'} Gerando laudo e enviando para o seu WhatsApp...
-              </div>
-            </div>
-
-            <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+            <div className="space-y-2.5 text-left mb-5">
               <div
-                className="bg-gradient-to-r from-cyan-400 to-emerald-400 h-full transition-all duration-500"
-                style={{ width: `${(stepScan / 4) * 100}%` }}
-              ></div>
+                className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
+                  stepScan >= 1
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                }`}
+              >
+                {stepScan > 1 ? '✓' : '1.'} Consultando buscas na sua região...
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
+                  stepScan >= 2
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                }`}
+              >
+                {stepScan > 2 ? '✓' : '2.'} Cruzando histórico do Maps e velocidade do site...
+              </div>
+
+              <div
+                className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
+                  stepScan >= 3
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                }`}
+              >
+                {stepScan >= 4 ? '✓' : '3.'} Preparando o painel e enviando no WhatsApp...
+              </div>
             </div>
 
+            <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
+              <div
+                className="bg-emerald-700 h-full transition-all duration-500"
+                style={{ width: `${(stepScan / 4) * 100}%` }}
+              />
+            </div>
           </div>
         </div>
       )}
 
-      {/* FOOTER */}
-      <footer className="border-t border-slate-800/80 bg-[#0a111c] py-6 text-center text-xs text-slate-500">
-        <div className="max-w-5xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p>© {new Date().getFullYear()} Eixo Digital — Soluções em Tráfego Pago & Presença Local.</p>
-          <p className="text-slate-400 font-mono">Índice de Presença & Captação Digital</p>
+      <footer className="bg-white border-t border-zinc-200 py-4 text-xs text-zinc-500">
+        <div className="max-w-[880px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-2">
+          <span>© Eixo Digital · Captação Local para Assistências</span>
+          <span>eixodigitalbr.com.br</span>
         </div>
       </footer>
-
     </div>
   );
 };

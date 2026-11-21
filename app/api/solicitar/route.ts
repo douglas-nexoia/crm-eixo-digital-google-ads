@@ -2,6 +2,7 @@ export const runtime = 'edge';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { calcularPlanoGoogleAds } from '@/lib/demanda-busca';
 
 const supabaseUrl =
   process.env.NEXT_PUBLIC_SUPABASE_URL ||
@@ -13,6 +14,107 @@ const supabaseKey =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNxdml4bWRranZsZ29lcXhiYXZmIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4NDk5MTY1MiwiZXhwIjoyMTAwNTY3NjUyfQ.3zl51IFQqr2xKEdFR_nsp_RgAfI2BhrtTHMckSy3bA0';
 
 const supabase = createClient(supabaseUrl, supabaseKey);
+
+function normalizarTexto(valor: string): string {
+  return valor
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extrairCidadeLimpa(cidadeBruta: string): string {
+  return (cidadeBruta || '').split('/')[0].split(' - ')[0].trim();
+}
+
+function grupoNicho(nicho?: string | null): string {
+  const n = normalizarTexto(nicho || '');
+  if (!n) return 'outro';
+  if (n.includes('ar condicionado') || n.includes('climatiz') || n.includes('split')) return 'climatizacao';
+  if (n.includes('celular') || n.includes('smartphone') || n.includes('iphone')) return 'celular';
+  if (
+    n.includes('eletro') ||
+    n.includes('refriger') ||
+    n.includes('geladeira') ||
+    n.includes('freezer') ||
+    n.includes('lavadora') ||
+    n.includes('lava') ||
+    n.includes('assistencia tecnica')
+  ) {
+    return 'eletro';
+  }
+  if (n.includes('odonto') || n.includes('dentist')) return 'odonto';
+  if (n.includes('mecan') || n.includes('oficina') || n.includes('autocenter')) return 'mecanica';
+  if (n.includes('desentup') || n.includes('dedetiz')) return 'desentupidora';
+  return n;
+}
+
+interface LeadHistorico {
+  id: string;
+  nome: string;
+  nicho: string | null;
+  cidade: string | null;
+  posicao_maps: number | null;
+  gmb_nota: number | null;
+  gmb_avaliacoes: number | null;
+  gmb_verificado: boolean | null;
+  anuncio_detectado: boolean | null;
+}
+
+async function consultarHistoricoRegiao(nomeEmpresa: string, cidadeBruta: string, nichoFinal: string) {
+  const cidadeLimpa = extrairCidadeLimpa(cidadeBruta);
+  const cidadeSemAcento = normalizarTexto(cidadeLimpa);
+  const nomeNorm = normalizarTexto(nomeEmpresa);
+  const grupoAlvo = grupoNicho(nichoFinal);
+
+  try {
+    const filtroSeguro = cidadeLimpa.replace(/[,()%]/g, '').trim();
+    const filtroSemAcento = cidadeSemAcento.replace(/[,()%]/g, '').trim();
+
+    let query = supabase
+      .from('leads')
+      .select('id, nome, nicho, cidade, posicao_maps, gmb_nota, gmb_avaliacoes, gmb_verificado, anuncio_detectado');
+
+    if (filtroSemAcento && filtroSemAcento !== filtroSeguro.toLowerCase()) {
+      query = query.or(`cidade.ilike.%${filtroSeguro}%,cidade.ilike.%${filtroSemAcento}%`);
+    } else if (filtroSeguro) {
+      query = query.ilike('cidade', `%${filtroSeguro}%`);
+    }
+
+    const { data, error } = await query.limit(80);
+    if (error || !data) {
+      return { empresaExistente: null as LeadHistorico | null, concorrentes: [] as LeadHistorico[] };
+    }
+
+    const registros = data as LeadHistorico[];
+
+    const empresaExistente =
+      registros.find((item) => {
+        const itemNorm = normalizarTexto(item.nome || '');
+        if (!itemNorm || !nomeNorm) return false;
+        if (itemNorm === nomeNorm) return true;
+        const menorLen = Math.min(itemNorm.length, nomeNorm.length);
+        return menorLen >= 5 && (itemNorm.includes(nomeNorm) || nomeNorm.includes(itemNorm));
+      }) || null;
+
+    const concorrentes = registros
+      .filter((item) => {
+        if (empresaExistente && item.id === empresaExistente.id) return false;
+        if (item.posicao_maps == null) return false;
+        if (grupoAlvo === 'outro') return true;
+        return grupoNicho(item.nicho) === grupoAlvo;
+      })
+      .sort((a, b) => (a.posicao_maps ?? 999) - (b.posicao_maps ?? 999))
+      .slice(0, 3);
+
+    return { empresaExistente, concorrentes };
+  } catch (err) {
+    console.warn('Falha ao cruzar histórico da região:', err);
+    return { empresaExistente: null as LeadHistorico | null, concorrentes: [] as LeadHistorico[] };
+  }
+}
 
 async function consultarPageSpeedEdge(urlBruta: string) {
   try {
@@ -95,19 +197,38 @@ export async function POST(req: NextRequest) {
     const slugBase = `${normalizarSlug(nome)}-${normalizarSlug(cidade)}`;
     const slug = `${slugBase}-${Date.now().toString().slice(-4)}`;
 
-    // 2. Rodar auditoria ao vivo do Google PageSpeed se houver site informado
-    let psResult = null;
-    let siteFinal = site ? site.trim() : null;
+    // 2. Rodar auditoria ao vivo do PageSpeed + cruzar histórico da cidade em paralelo
+    const siteBruto = site ? site.trim() : '';
+    const ehHandleInstagram = siteBruto.startsWith('@');
+    let siteFinal: string | null = siteBruto && !ehHandleInstagram ? siteBruto : null;
 
     if (siteFinal && siteFinal.length > 3) {
       if (!siteFinal.startsWith('http://') && !siteFinal.startsWith('https://')) {
         siteFinal = `https://${siteFinal}`;
       }
-      psResult = await consultarPageSpeedEdge(siteFinal);
     }
 
-    const scoreDetalhes: string[] = ['Lead Inbound via Formulário de Anúncio'];
-    let resumoPageSpeed = 'Sem site informado';
+    const [psResult, historicoRegiao] = await Promise.all([
+      siteFinal ? consultarPageSpeedEdge(siteFinal) : Promise.resolve(null),
+      consultarHistoricoRegiao(nome, cidade, nichoFinal),
+    ]);
+
+    const { empresaExistente, concorrentes } = historicoRegiao;
+    const planoAds = calcularPlanoGoogleAds(nichoFinal, cidade);
+    const buscasMensais = planoAds.buscasMensais ?? 1450;
+    const buscasPorDia = Math.max(1, Math.round(buscasMensais / 30));
+    const cidadeLimpa = extrairCidadeLimpa(cidade);
+
+    const posicaoMapsReal = empresaExistente?.posicao_maps ?? null;
+    const gmbNotaReal = empresaExistente?.gmb_nota ?? null;
+    const gmbAvaliacoesReal = empresaExistente?.gmb_avaliacoes ?? null;
+    const gmbVerificadoReal = Boolean(empresaExistente?.gmb_verificado);
+    const anuncioDetectadoReal = Boolean(empresaExistente?.anuncio_detectado);
+
+    const scoreDetalhes: string[] = [];
+    let resumoPageSpeed = ehHandleInstagram
+      ? `Informou Instagram (${siteBruto}) — sem site próprio`
+      : 'Sem site informado';
     let siteHttps = false;
     let siteResponsivo = false;
 
@@ -117,14 +238,55 @@ export async function POST(req: NextRequest) {
         siteResponsivo = true;
         resumoPageSpeed = `Score ${psResult.score}/100 | LCP: ${psResult.lcp_segundos}s (${psResult.status})`;
         if (psResult.lcp_segundos && psResult.lcp_segundos > 3.5) {
-          scoreDetalhes.push(`Site Mobile Lento (${psResult.lcp_segundos}s no Google PageSpeed)`);
+          scoreDetalhes.push(`Site lento no celular (${psResult.lcp_segundos}s no PageSpeed)`);
         } else if (psResult.score && psResult.score >= 80) {
-          scoreDetalhes.push(`Site Rápido no Celular (Score ${psResult.score}/100)`);
+          scoreDetalhes.push(`Site rápido no celular (Score ${psResult.score}/100)`);
+        } else if (psResult.score != null && psResult.score < 70) {
+          scoreDetalhes.push(`Desempenho mobile baixo (${psResult.score}/100 no PageSpeed)`);
         }
       } else {
         resumoPageSpeed = `Site cadastrado: ${siteFinal}`;
       }
+      if (!siteHttps) {
+        scoreDetalhes.push('Site sem certificado seguro (HTTPS)');
+      }
+    } else {
+      scoreDetalhes.push('Sem página rápida para captar chamados no WhatsApp');
     }
+
+    if (!anuncioDetectadoReal) {
+      scoreDetalhes.push('Sem anúncios ativos no topo do Google na região');
+    }
+    if (gmbAvaliacoesReal === null) {
+      scoreDetalhes.push('Ficha do Google Maps sem avaliações auditadas');
+    } else if (gmbAvaliacoesReal < 20) {
+      scoreDetalhes.push(`Poucas avaliações no Google Maps (${gmbAvaliacoesReal})`);
+    }
+
+    const concorrentesTexto =
+      concorrentes.length > 0
+        ? concorrentes
+            .map(
+              (c) =>
+                `#${c.posicao_maps} ${c.nome} (${c.gmb_nota ?? 'N/A'}★, ${c.gmb_avaliacoes ?? 0} aval.)`
+            )
+            .join(' | ')
+        : 'Nenhum concorrente dessa cidade coletado ainda no CRM';
+
+    const situacaoEmpresaTexto = empresaExistente
+      ? `Encontrada no banco (#${posicaoMapsReal ?? 'S/N'} no Maps, nota ${gmbNotaReal ?? 'N/A'}, ${gmbAvaliacoesReal ?? 0} aval.)`
+      : 'Empresa nova (não constava na base do Maps)';
+
+    const notasComerciais = [
+      `[RESUMO COMERCIAL — INBOUND]`,
+      `• Demanda em ${cidadeLimpa}: ~${buscasMensais.toLocaleString('pt-BR')} buscas/mês (~${buscasPorDia}/dia)`,
+      `• Verba Google sugerida: R$ ${planoAds.cenarioPiloto.diario}/dia (CPC médio R$ ${planoAds.cpcMedio.toFixed(2)})`,
+      `• Projeção inicial: ${planoAds.cenarioPiloto.contatosMesMin} a ${planoAds.cenarioPiloto.contatosMesMax} chamados/mês no WhatsApp`,
+      `• Situação no Maps: ${situacaoEmpresaTexto}`,
+      `• Site / PageSpeed: ${resumoPageSpeed}`,
+      `• Concorrentes no CRM (${cidadeLimpa}): ${concorrentesTexto}`,
+      `• WhatsApp informado: ${telLimpo}`,
+    ].join('\n');
 
     // 3. Criar registro na tabela buscas
     const { data: busca } = await supabase
@@ -139,6 +301,20 @@ export async function POST(req: NextRequest) {
           origem: 'Inbound - Formulário Instagram/Web',
           empresa_alvo: nome,
           pagespeed: psResult,
+          demanda: {
+            buscasMensais,
+            buscasPorDia,
+            diarioPiloto: planoAds.cenarioPiloto.diario,
+            cpcMedio: planoAds.cpcMedio,
+            contatosMesMin: planoAds.cenarioPiloto.contatosMesMin,
+            contatosMesMax: planoAds.cenarioPiloto.contatosMesMax,
+          },
+          concorrentes_cidade: concorrentes.map((c) => ({
+            nome: c.nome,
+            posicao_maps: c.posicao_maps,
+            gmb_nota: c.gmb_nota,
+            gmb_avaliacoes: c.gmb_avaliacoes,
+          })),
         },
       })
       .select('id')
@@ -146,7 +322,13 @@ export async function POST(req: NextRequest) {
 
     const buscaId = busca?.id || null;
 
-    // 4. Inserir lead no Supabase com os dados reais de PageSpeed
+    // 4. Inserir lead no Supabase com os dados reais encontrados e resumo comercial
+    const pontosCalculados = psResult?.score
+      ? Math.round(psResult.score * 0.4 + 20)
+      : siteFinal
+        ? 50
+        : 35;
+
     const payloadLead = {
       busca_id: buscaId,
       nicho: nichoFinal,
@@ -154,18 +336,21 @@ export async function POST(req: NextRequest) {
       nome,
       telefone: telLimpo,
       site: siteFinal || null,
-      gmb_nota: null,
-      gmb_avaliacoes: null,
-      gmb_verificado: false,
+      instagram: ehHandleInstagram ? siteBruto : null,
+      gmb_nota: gmbNotaReal,
+      gmb_avaliacoes: gmbAvaliacoesReal,
+      gmb_verificado: gmbVerificadoReal,
       site_https: siteHttps,
       site_responsivo: siteResponsivo,
-      score_pontos: psResult?.score ? Math.round((psResult.score * 0.4) + 20) : 40,
-      score_nivel: psResult?.score && psResult.score >= 70 ? 'alto' : 'medio',
+      score_pontos: pontosCalculados,
+      score_nivel: !siteFinal || pontosCalculados < 50 ? 'alto' : 'medio',
       score_detalhes: scoreDetalhes,
-      posicao_maps: 4,
+      posicao_maps: posicaoMapsReal,
+      origem: 'Inbound - Formulário',
+      anuncio_detectado: anuncioDetectadoReal,
       status_funil: 'Novo',
       slug,
-      notas: `[FORMULÁRIO INBOUND] Solicitado via página web.\nWhatsApp: ${telLimpo}\nSite: ${siteFinal || 'Não informado'}\nPageSpeed Mobile: ${resumoPageSpeed}`,
+      notas: notasComerciais,
       created_at: new Date().toISOString(),
     };
 

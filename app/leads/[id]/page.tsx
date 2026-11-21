@@ -7,13 +7,14 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft, FileText, Save,
-  Phone, Globe, AlertCircle, MessageSquare, Sparkles, Clock, PlusCircle, Send, Check,
-  Pencil, X, Copy, Zap
+  Phone, Globe, AlertCircle, MessageSquare, Sparkles, Clock, PlusCircle, Check,
+  Pencil, X, Copy, Zap, Target
 } from 'lucide-react';
 import { getLocalLeads, saveLocalLead } from '@/lib/storage';
 import { getLeadBySlugOrIdFromSupabase, updateLeadInSupabase } from '@/lib/supabase-service';
 import { enviarMensagemEvolutionAPI } from '@/lib/evolution-service';
 import { gerarMensagemAbordagemIA } from '@/lib/openai-service';
+import { calcularPlanoGoogleAds } from '@/lib/demanda-busca';
 import {
   ETAPAS_PLAYBOOK,
   EtapaPlaybookId,
@@ -134,6 +135,24 @@ export default function LeadDetalhesPage() {
   const etapasConcluidas = obterEtapasConcluidas(historicoNotas, statusFunil);
   const etapaAtualInfo = ETAPAS_PLAYBOOK.find(e => e.id === etapaAtiva) || ETAPAS_PLAYBOOK[0];
   const ultimaEtapaRegistrada = obterUltimaEtapaPlaybook({ ...lead, notas: historicoNotas });
+
+  const nichoLead = lead.nicho || lead.buscas?.nicho;
+  const cidadeLead = lead.cidade || lead.buscas?.cidade;
+  const cidadeCurta = (cidadeLead || '').split('/')[0].split(' - ')[0].trim();
+  const planoAds = calcularPlanoGoogleAds(nichoLead, cidadeLead, {
+    buscas_mensais: lead.buscas_mensais,
+    cpc_medio: lead.cpc_medio,
+  });
+  const buscasMensais = planoAds.buscasMensais ?? 1450;
+  const buscasPorDia = Math.max(1, Math.round(buscasMensais / 30));
+
+  const gargalos: string[] = [];
+  if (!anuncioDetectado) gargalos.push('Sem anúncio no topo');
+  if (!lead.site) gargalos.push('Sem site/página WhatsApp');
+  else if ((lead.pagespeed_lcp || 0) > 3.5 || lead.pagespeed_status === 'Crítico') gargalos.push('Site lento no 4G');
+  if ((lead.gmb_avaliacoes ?? 0) < 20) gargalos.push('Poucas avaliações no Maps');
+  const gargaloPrincipal =
+    gargalos.length > 0 ? gargalos.join(' + ') : 'Estrutura básica ativa (foco em escala)';
 
   const handleSelecionarEtapaPlaybook = (novaEtapa: EtapaPlaybookId) => {
     setEtapaAtiva(novaEtapa);
@@ -536,9 +555,47 @@ export default function LeadDetalhesPage() {
       {/* Grid de Indicadores e Editor */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
-        {/* Coluna 1: Indicadores e Falhas */}
+        {/* Coluna 1: Munição Comercial, Indicadores e Falhas */}
         <div className="space-y-6">
-          
+
+          {/* Card Raio-X da Região & Munição Comercial */}
+          <div className="bg-emerald-950/25 border border-emerald-800/50 rounded-xl p-5 space-y-3.5">
+            <h2 className="text-sm font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-2">
+              <Target className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>Raio-X da Região &amp; Munição Comercial</span>
+            </h2>
+
+            <div className="space-y-2.5 text-xs text-slate-200">
+              <div className="flex items-center justify-between gap-2 py-1.5 border-b border-emerald-900/40">
+                <span className="text-slate-400">Demanda em {cidadeCurta || 'Região'}</span>
+                <span className="font-bold text-white text-right">
+                  {buscasMensais.toLocaleString('pt-BR')} buscas/mês (~{buscasPorDia}/dia)
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 py-1.5 border-b border-emerald-900/40">
+                <span className="text-slate-400">Verba Diária Recomendada</span>
+                <span className="font-bold text-emerald-300 text-right">
+                  R$ {planoAds.cenarioPiloto.diario}/dia (CPC médio R$ {planoAds.cpcMedio.toFixed(2)})
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 py-1.5 border-b border-emerald-900/40">
+                <span className="text-slate-400">Projeção de Chamados</span>
+                <span className="font-bold text-white text-right">
+                  {planoAds.cenarioPiloto.contatosMesMin} a {planoAds.cenarioPiloto.contatosMesMax} contatos/mês no WhatsApp
+                </span>
+              </div>
+
+              <div className="pt-1">
+                <span className="text-slate-400 block mb-1">Gargalo Principal do Lead</span>
+                <span className="inline-block font-semibold text-amber-300 bg-amber-950/50 border border-amber-800/50 rounded-md px-2.5 py-1.5 w-full">
+                  {gargaloPrincipal}
+                </span>
+              </div>
+            </div>
+          </div>
+
           <div className="bg-slate-900/40 border border-slate-800/80 rounded-xl p-5 space-y-4">
             <h2 className="text-sm font-bold text-slate-200 uppercase tracking-wider">Indicadores de Presença</h2>
             
