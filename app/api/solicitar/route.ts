@@ -60,7 +60,6 @@ interface LeadHistorico {
   gmb_nota: number | null;
   gmb_avaliacoes: number | null;
   gmb_verificado: boolean | null;
-  anuncio_detectado: boolean | null;
 }
 
 async function consultarHistoricoRegiao(nomeEmpresa: string, cidadeBruta: string, nichoFinal: string) {
@@ -75,7 +74,7 @@ async function consultarHistoricoRegiao(nomeEmpresa: string, cidadeBruta: string
 
     let query = supabase
       .from('leads')
-      .select('id, nome, nicho, cidade, posicao_maps, gmb_nota, gmb_avaliacoes, gmb_verificado, anuncio_detectado');
+      .select('id, nome, nicho, cidade, posicao_maps, gmb_nota, gmb_avaliacoes, gmb_verificado');
 
     if (filtroSemAcento && filtroSemAcento !== filtroSeguro.toLowerCase()) {
       query = query.or(`cidade.ilike.%${filtroSeguro}%,cidade.ilike.%${filtroSemAcento}%`);
@@ -223,7 +222,6 @@ export async function POST(req: NextRequest) {
     const gmbNotaReal = empresaExistente?.gmb_nota ?? null;
     const gmbAvaliacoesReal = empresaExistente?.gmb_avaliacoes ?? null;
     const gmbVerificadoReal = Boolean(empresaExistente?.gmb_verificado);
-    const anuncioDetectadoReal = Boolean(empresaExistente?.anuncio_detectado);
 
     const scoreDetalhes: string[] = [];
     let resumoPageSpeed = ehHandleInstagram
@@ -254,9 +252,7 @@ export async function POST(req: NextRequest) {
       scoreDetalhes.push('Sem página rápida para captar chamados no WhatsApp');
     }
 
-    if (!anuncioDetectadoReal) {
-      scoreDetalhes.push('Sem anúncios ativos no topo do Google na região');
-    }
+    scoreDetalhes.push('Sem anúncios ativos no topo do Google na região');
     if (gmbAvaliacoesReal === null) {
       scoreDetalhes.push('Ficha do Google Maps sem avaliações auditadas');
     } else if (gmbAvaliacoesReal < 20) {
@@ -346,8 +342,6 @@ export async function POST(req: NextRequest) {
       score_nivel: !siteFinal || pontosCalculados < 50 ? 'alto' : 'medio',
       score_detalhes: scoreDetalhes,
       posicao_maps: posicaoMapsReal,
-      origem: 'Inbound - Formulário',
-      anuncio_detectado: anuncioDetectadoReal,
       status_funil: 'Novo',
       slug,
       notas: notasComerciais,
@@ -360,8 +354,12 @@ export async function POST(req: NextRequest) {
       .select('id, slug')
       .single();
 
-    if (leadErr) {
+    if (leadErr || !novoLead) {
       console.error('Erro ao salvar lead:', leadErr);
+      return NextResponse.json(
+        { success: false, error: 'Não foi possível salvar os dados do diagnóstico. Tente novamente.' },
+        { status: 500 }
+      );
     }
 
     const urlDiagnostico = `https://crm.eixodigitalbr.com.br/diagnostico/${slug}`;
