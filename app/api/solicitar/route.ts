@@ -364,9 +364,23 @@ export async function POST(req: NextRequest) {
 
     const urlDiagnostico = `https://crm.eixodigitalbr.com.br/diagnostico/${slug}`;
 
-    // 5. Disparar notificação pelo WhatsApp via Edge Function autenticada
+    // 5. Disparar notificação em 3 balões curtos no WhatsApp via Edge Function autenticada
     try {
-      const msgWhatsApp = `Olá! Tudo bem? Aqui é o Douglas da Eixo Digital.\n\nRecebi sua solicitação de diagnóstico gratuito para a *${nome}* em ${cidade}.\n\nSeu laudo de posicionamento no Google e estimativa de retorno em anúncios já está pronto:\n👉 ${urlDiagnostico}\n\nDá uma olhada e qualquer dúvida me chama aqui!`;
+      const mensagensWhatsApp = [
+        {
+          texto: `Prontinho! Acabei de gerar o diagnóstico da *${nome}* em *${cidadeLimpa || cidade}* 👇`,
+          pausaAposMs: 2000,
+        },
+        {
+          texto: urlDiagnostico,
+          pausaAposMs: 2500,
+        },
+        {
+          texto:
+            'Dá uma olhada aí com calma — lá mostra quantas pessoas procuram na sua região e o que falta ajustar. Assim que conseguir ver, me fala o que achou!',
+          pausaAposMs: 0,
+        },
+      ];
 
       const { data: linkData } = await supabase.auth.admin.generateLink({
         type: 'magiclink',
@@ -387,9 +401,14 @@ export async function POST(req: NextRequest) {
             global: { headers: { Authorization: `Bearer ${token}` } },
           });
 
-          await authedClient.functions.invoke('whatsapp-send', {
-            body: { telefone: telLimpo, mensagem: msgWhatsApp },
-          });
+          for (const etapa of mensagensWhatsApp) {
+            await authedClient.functions.invoke('whatsapp-send', {
+              body: { telefone: telLimpo, mensagem: etapa.texto },
+            });
+            if (etapa.pausaAposMs > 0) {
+              await new Promise((resolve) => setTimeout(resolve, etapa.pausaAposMs));
+            }
+          }
         }
       }
     } catch (e) {

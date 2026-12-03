@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Search,
   CheckCircle2,
@@ -38,10 +38,27 @@ export const SolicitarDiagnostico: React.FC = () => {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [stepScan, setStepScan] = useState(0);
+  const [progresso, setProgresso] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [concluido, setConcluido] = useState(false);
   const [resultado, setResultado] = useState<{ slug: string; urlDiagnostico: string } | null>(null);
+
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const limparTimers = () => {
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => limparTimers();
+  }, []);
 
   const formatarWhatsApp = (val: string) => {
     const limpo = val.replace(/\D/g, '').slice(0, 11);
@@ -65,16 +82,37 @@ export const SolicitarDiagnostico: React.FC = () => {
       return;
     }
 
+    limparTimers();
     setIsSubmitting(true);
     setStepScan(1);
+    setProgresso(6);
 
     try {
       const nichoFinal = nicho.startsWith('Outro') && nichoOutro.trim() ? nichoOutro.trim() : nicho;
 
-      setTimeout(() => setStepScan(2), 900);
-      setTimeout(() => setStepScan(3), 1800);
+      intervalRef.current = setInterval(() => {
+        setProgresso((prev) => (prev < 92 ? prev + 2 : prev));
+      }, 130);
 
-      const res = await fetch('/api/solicitar', {
+      timersRef.current.push(
+        setTimeout(() => {
+          setStepScan(2);
+          setProgresso((prev) => Math.max(prev, 38));
+        }, 1500)
+      );
+
+      timersRef.current.push(
+        setTimeout(() => {
+          setStepScan(3);
+          setProgresso((prev) => Math.max(prev, 68));
+        }, 3200)
+      );
+
+      const esperarMinimo = new Promise<void>((resolve) => {
+        timersRef.current.push(setTimeout(resolve, 4800));
+      });
+
+      const requisicao = fetch('/api/solicitar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -84,30 +122,39 @@ export const SolicitarDiagnostico: React.FC = () => {
           telefone: telLimpo,
           site: site.trim() || undefined,
         }),
+      }).then(async (res) => {
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || 'Falha ao processar diagnóstico.');
+        }
+        return data;
       });
 
-      const data = await res.json();
+      const [data] = await Promise.all([requisicao, esperarMinimo]);
 
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Falha ao processar diagnóstico.');
-      }
-
+      limparTimers();
       setStepScan(4);
+      setProgresso(100);
 
-      setTimeout(() => {
-        setResultado({ slug: data.slug, urlDiagnostico: data.urlDiagnostico });
-        setIsSubmitting(false);
-        setConcluido(true);
-      }, 600);
+      timersRef.current.push(
+        setTimeout(() => {
+          setResultado({ slug: data.slug, urlDiagnostico: data.urlDiagnostico });
+          setIsSubmitting(false);
+          setConcluido(true);
+        }, 700)
+      );
     } catch (err: any) {
       console.error(err);
+      limparTimers();
       setErrorMsg(err.message || 'Ocorreu um erro ao gerar seu diagnóstico. Tente novamente.');
       setIsSubmitting(false);
       setStepScan(0);
+      setProgresso(0);
     }
   };
 
   const handleReset = () => {
+    limparTimers();
     setNome('');
     setCidade('');
     setTelefone('');
@@ -117,6 +164,7 @@ export const SolicitarDiagnostico: React.FC = () => {
     setConcluido(false);
     setResultado(null);
     setStepScan(0);
+    setProgresso(0);
     setErrorMsg(null);
   };
 
@@ -443,62 +491,83 @@ export const SolicitarDiagnostico: React.FC = () => {
         )}
       </main>
 
-      {/* Modal de Progresso (Tema Claro) */}
+      {/* Modal de Pesquisa ao Vivo (Tema Claro) */}
       {isSubmitting && (
         <div className="fixed inset-0 z-50 bg-zinc-900/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white border border-zinc-200 rounded-2xl p-6 sm:p-8 max-w-md w-full text-center shadow-xl">
-            <div className="w-14 h-14 rounded-full bg-emerald-50 border border-emerald-200 mx-auto flex items-center justify-center mb-4 text-emerald-700">
-              {stepScan < 4 ? (
-                <Loader2 className="w-7 h-7 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-7 h-7 text-emerald-700" />
+            <div className="relative w-16 h-16 mx-auto mb-5 flex items-center justify-center">
+              {stepScan < 4 && (
+                <span className="absolute inset-0 rounded-full bg-emerald-400/25 animate-ping" />
               )}
+              <div
+                className={`relative w-16 h-16 rounded-full border-2 flex items-center justify-center transition-colors ${
+                  stepScan < 4
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-emerald-100 border-emerald-600 text-emerald-800'
+                }`}
+              >
+                {stepScan < 4 ? (
+                  <Search className="w-7 h-7 animate-pulse" />
+                ) : (
+                  <CheckCircle2 className="w-8 h-8 text-emerald-700" />
+                )}
+              </div>
             </div>
 
             <h3 className="text-lg font-black text-zinc-900 mb-1">
-              {stepScan < 4 ? 'Montando o Raio-X...' : 'Raio-X Concluído!'}
+              {stepScan < 4 ? 'Pesquisando sua região...' : 'Raio-X Concluído!'}
             </h3>
             <p className="text-xs sm:text-sm text-zinc-600 mb-5">
-              Verificando demanda em <strong className="text-zinc-900">{cidade}</strong>
+              Analisando <strong className="text-zinc-900">{nome}</strong> em{' '}
+              <strong className="text-zinc-900">{cidade}</strong>
             </p>
 
             <div className="space-y-2.5 text-left mb-5">
-              <div
-                className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
-                  stepScan >= 1
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                    : 'bg-zinc-50 border-zinc-200 text-zinc-400'
-                }`}
-              >
-                {stepScan > 1 ? '✓' : '1.'} Consultando buscas na sua região...
-              </div>
-
-              <div
-                className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
-                  stepScan >= 2
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                    : 'bg-zinc-50 border-zinc-200 text-zinc-400'
-                }`}
-              >
-                {stepScan > 2 ? '✓' : '2.'} Cruzando histórico do Maps e velocidade do site...
-              </div>
-
-              <div
-                className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all ${
-                  stepScan >= 3
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                    : 'bg-zinc-50 border-zinc-200 text-zinc-400'
-                }`}
-              >
-                {stepScan >= 4 ? '✓' : '3.'} Preparando o painel e enviando no WhatsApp...
-              </div>
+              {[
+                { id: 1, texto: `Conectando à base de buscas de ${cidade}...` },
+                { id: 2, texto: `Mapeando buscas por ${nichoExibicao.toLowerCase()} em ${cidade}...` },
+                { id: 3, texto: 'Verificando concorrentes da região e presença no Google...' },
+                { id: 4, texto: `Raio-X da ${nome} pronto! Enviando no WhatsApp...` },
+              ].map((etapa) => {
+                const concluida = stepScan > etapa.id || stepScan === 4;
+                const ativa = stepScan === etapa.id && stepScan < 4;
+                return (
+                  <div
+                    key={etapa.id}
+                    className={`p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all flex items-center gap-2.5 ${
+                      concluida
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        : ativa
+                          ? 'bg-white border-emerald-400 text-zinc-900 shadow-sm'
+                          : 'bg-zinc-50 border-zinc-200 text-zinc-400'
+                    }`}
+                  >
+                    <span className="shrink-0 w-4 h-4 flex items-center justify-center">
+                      {concluida ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                      ) : ativa ? (
+                        <Loader2 className="w-4 h-4 text-emerald-700 animate-spin" />
+                      ) : (
+                        <span className="text-xs font-bold">{etapa.id}.</span>
+                      )}
+                    </span>
+                    <span className="leading-snug">{etapa.texto}</span>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden">
-              <div
-                className="bg-emerald-700 h-full transition-all duration-500"
-                style={{ width: `${(stepScan / 4) * 100}%` }}
-              />
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-500 font-medium">Progresso da análise</span>
+                <span className="font-bold text-emerald-800 tabular-nums">{progresso}%</span>
+              </div>
+              <div className="w-full bg-zinc-200 h-2 rounded-full overflow-hidden">
+                <div
+                  className="bg-emerald-700 h-full transition-all duration-300 ease-out"
+                  style={{ width: `${progresso}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>
